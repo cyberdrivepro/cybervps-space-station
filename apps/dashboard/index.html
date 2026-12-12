@@ -2523,7 +2523,7 @@
                 </div>
 
                 <!-- Canvas Surface -->
-                <canvas id="desktop-workstation-canvas" style="display:none; max-width:100%; max-height:100%; object-fit:contain; box-shadow:0 12px 40px rgba(0,0,0,0.8); cursor:default;"></canvas>
+                <canvas id="desktop-workstation-canvas" style="display:none; width:auto; height:auto; max-width:100%; max-height:100%; box-shadow:0 12px 40px rgba(0,0,0,0.8); cursor:default;"></canvas>
 
                 <!-- Live Neon Hardware Mouse Cursor Follower Overlay -->
                 <div id="desktop-live-cursor" style="display:none; position:absolute; top:0; left:0; pointer-events:none; z-index:50; transform:translate(0, 0); will-change:transform; transition:opacity 0.15s ease;">
@@ -10190,6 +10190,8 @@
       pingTimer: null,
       lastMouseSent: 0,
       activeKeys: new Set(),
+      virtualModifiers: new Map(),
+      cursorOverlayEnabled: true,
       remoteResolution: { width: 0, height: 0 },
       clipboardAutoSyncTimer: null,
       keystrokeHistory: [],
@@ -10268,11 +10270,13 @@
         wsUrl.searchParams.set('fps', String(webDesktopState.targetFps));
         wsUrl.searchParams.set('quality', String(webDesktopState.targetQuality));
         wsUrl.searchParams.set('desktop_mode', 'true');
+        wsUrl.searchParams.set('binary', '1');
         if (!webDesktopState.interactive) {
           wsUrl.searchParams.set('view_only', 'true');
         }
 
         const ws = new WebSocket(wsUrl.toString());
+        ws.binaryType = 'arraybuffer';
         webDesktopState.ws = ws;
 
         ws.onopen = () => {
@@ -10308,6 +10312,10 @@
 
         ws.onmessage = (event) => {
           if (currentSessionId !== webDesktopState.sessionId) return;
+          if (event.data instanceof ArrayBuffer) {
+            handleWebDesktopBinaryFrame(event.data, currentSessionId);
+            return;
+          }
           try {
             const msg = JSON.parse(event.data);
             handleWebDesktopMessage(msg, currentSessionId);
@@ -10439,87 +10447,153 @@
         };
         img.onload = () => {
           webDesktopState.isImageDecoding = false;
-          if (sessionId && sessionId !== webDesktopState.sessionId) return;
-
-          if (webDesktopState.clientTimeoutTimer) {
-            clearTimeout(webDesktopState.clientTimeoutTimer);
-            webDesktopState.clientTimeoutTimer = null;
-          }
-
-          webDesktopState.firstFrameReceived = true;
-          setWebDesktopUiState('streaming');
-
-          // Update real measured resolution
-          if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
-            canvas.width = img.naturalWidth;
-            canvas.height = img.naturalHeight;
-            webDesktopState.remoteResolution = { width: img.naturalWidth, height: img.naturalHeight };
-            const resEl = document.getElementById('desktop-ws-res');
-            if (resEl) resEl.innerText = `${img.naturalWidth} × ${img.naturalHeight}`;
-          }
-
-          // Measure frame transit latency if relay timestamp is present
-          if (msg.server_relay_timestamp) {
-            const frameLatency = Math.max(1, Math.round(Date.now() - msg.server_relay_timestamp));
-            const pingEl = document.getElementById('desktop-ws-ping');
-            if (pingEl) pingEl.innerText = `${frameLatency} ms`;
-          }
-
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0);
-
-          // Render Real-Time Hardware Cursor Follower Overlay & HUD
-          if (msg.cursor_x !== undefined && msg.cursor_y !== undefined && msg.cursor_x >= 0 && msg.cursor_y >= 0 && msg.cursor_visible !== false) {
-            const cursorHud = document.getElementById('desktop-ws-cursor-pos');
-            if (cursorHud) cursorHud.innerText = `(${msg.cursor_x}, ${msg.cursor_y})`;
-            const cursorEl = document.getElementById('desktop-live-cursor');
-            const cursorLabel = document.getElementById('desktop-live-cursor-label');
-            if (cursorEl && canvas) {
-              const cRect = canvas.getBoundingClientRect();
-              const pRect = canvas.parentElement.getBoundingClientRect();
-              if (cRect.width > 0 && cRect.height > 0 && img.naturalWidth > 0 && img.naturalHeight > 0) {
-                const sX = cRect.width / img.naturalWidth;
-                const sY = cRect.height / img.naturalHeight;
-                const posX = (cRect.left - pRect.left) + (msg.cursor_x * sX);
-                const posY = (cRect.top - pRect.top) + (msg.cursor_y * sY);
-                cursorEl.style.transform = `translate(${Math.round(posX)}px, ${Math.round(posY)}px)`;
-                cursorEl.style.display = 'block';
-                if (cursorLabel) cursorLabel.innerText = `${msg.cursor_x}, ${msg.cursor_y}`;
-              }
-            }
-          } else {
-            const cursorEl = document.getElementById('desktop-live-cursor');
-            if (cursorEl) cursorEl.style.display = 'none';
-          }
-
-          // Attach mouse & keyboard interaction listeners once
-          attachDesktopCanvasListeners(canvas);
-
-          // Calculate real measured FPS
-          webDesktopState.fpsCounter++;
-          const now = performance.now();
-          if (now - webDesktopState.lastFpsCheck >= 1000) {
-            const measuredFps = Math.round((webDesktopState.fpsCounter * 1000) / (now - webDesktopState.lastFpsCheck));
-            const fpsEl = document.getElementById('desktop-ws-fps');
-            if (fpsEl) fpsEl.innerText = `${measuredFps} FPS`;
-            webDesktopState.fpsCounter = 0;
-            webDesktopState.lastFpsCheck = now;
-          }
-
-          // Calculate real measured Bitrate
-          const byteLen = msg.data.length * 0.75;
-          webDesktopState.byteCounter += byteLen;
-          if (now - webDesktopState.lastByteCheck >= 1000) {
-            const kbps = Math.round((webDesktopState.byteCounter * 8) / (1024 * ((now - webDesktopState.lastByteCheck) / 1000)));
-            const brEl = document.getElementById('desktop-ws-bitrate');
-            if (brEl) brEl.innerText = `${kbps} kbps`;
-            webDesktopState.byteCounter = 0;
-            webDesktopState.lastByteCheck = now;
-          }
+          renderDecodedDesktopSurface(canvas, img, img.naturalWidth, img.naturalHeight, msg, Math.round(msg.data.length * 0.75), sessionId);
         };
 
         const mime = msg.format === 'bmp' ? 'image/bmp' : 'image/jpeg';
         img.src = `data:${mime};base64,${msg.data}`;
+      }
+    }
+
+    const _cvfTextDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
+
+    function parseCvf1Packet(arrayBuf) {
+      if (!arrayBuf || arrayBuf.byteLength < 12) return null;
+      const view = new DataView(arrayBuf);
+      if (view.getUint32(0, false) !== 0x43564631) return null; // "CVF1"
+      const headerLen = view.getUint32(4, false);
+      if (headerLen <= 0 || (8 + headerLen) >= arrayBuf.byteLength) return null;
+      try {
+        const hdrBytes = new Uint8Array(arrayBuf, 8, headerLen);
+        const hdrStr = _cvfTextDecoder ? _cvfTextDecoder.decode(hdrBytes) : String.fromCharCode.apply(null, hdrBytes);
+        return {
+          meta: JSON.parse(hdrStr),
+          imgBytes: new Uint8Array(arrayBuf, 8 + headerLen)
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function handleWebDesktopBinaryFrame(arrayBuf, sessionId) {
+      if (sessionId && sessionId !== webDesktopState.sessionId) return;
+      if (webDesktopState.isImageDecoding) return;
+
+      const parsed = parseCvf1Packet(arrayBuf);
+      if (!parsed) return;
+      const msg = parsed.meta;
+      const imgBytes = parsed.imgBytes;
+
+      const canvas = document.getElementById('desktop-workstation-canvas');
+      if (!canvas) return;
+
+      const mime = msg.format === 'bmp' ? 'image/bmp' : 'image/jpeg';
+      const blob = new Blob([imgBytes], { type: mime });
+      webDesktopState.isImageDecoding = true;
+
+      if (typeof createImageBitmap === 'function') {
+        createImageBitmap(blob).then((bitmap) => {
+          webDesktopState.isImageDecoding = false;
+          try {
+            renderDecodedDesktopSurface(canvas, bitmap, bitmap.width, bitmap.height, msg, imgBytes.byteLength, sessionId);
+          } finally {
+            try { bitmap.close(); } catch (_) {}
+          }
+        }).catch(() => {
+          webDesktopState.isImageDecoding = false;
+        });
+      } else {
+        const objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onerror = () => {
+          webDesktopState.isImageDecoding = false;
+          URL.revokeObjectURL(objUrl);
+        };
+        img.onload = () => {
+          webDesktopState.isImageDecoding = false;
+          try {
+            renderDecodedDesktopSurface(canvas, img, img.naturalWidth, img.naturalHeight, msg, imgBytes.byteLength, sessionId);
+          } finally {
+            URL.revokeObjectURL(objUrl);
+          }
+        };
+        img.src = objUrl;
+      }
+    }
+
+    function renderDecodedDesktopSurface(canvas, drawable, natW, natH, msg, rawByteLen, sessionId) {
+      if (sessionId && sessionId !== webDesktopState.sessionId) return;
+
+      if (webDesktopState.clientTimeoutTimer) {
+        clearTimeout(webDesktopState.clientTimeoutTimer);
+        webDesktopState.clientTimeoutTimer = null;
+      }
+
+      webDesktopState.firstFrameReceived = true;
+      setWebDesktopUiState('streaming');
+
+      if (natW > 0 && natH > 0 && (canvas.width !== natW || canvas.height !== natH)) {
+        canvas.width = natW;
+        canvas.height = natH;
+        webDesktopState.remoteResolution = { width: natW, height: natH };
+        const resEl = document.getElementById('desktop-ws-res');
+        if (resEl) resEl.innerText = `${natW} × ${natH}`;
+      }
+
+      if (msg.server_relay_timestamp) {
+        const frameLatency = Math.max(1, Math.round(Date.now() - msg.server_relay_timestamp));
+        const pingEl = document.getElementById('desktop-ws-ping');
+        if (pingEl) pingEl.innerText = `${frameLatency} ms`;
+      }
+
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(drawable, 0, 0);
+
+      // Render Real-Time Hardware Cursor Follower Overlay & HUD (scroll-offset compensated)
+      const cursorHud = document.getElementById('desktop-ws-cursor-pos');
+      const cursorEl = document.getElementById('desktop-live-cursor');
+      const cursorLabel = document.getElementById('desktop-live-cursor-label');
+      if (msg.cursor_x !== undefined && msg.cursor_y !== undefined && msg.cursor_x >= 0 && msg.cursor_y >= 0 && msg.cursor_visible !== false) {
+        if (cursorHud) cursorHud.innerText = `(${msg.cursor_x}, ${msg.cursor_y})`;
+        if (cursorEl && canvas && webDesktopState.cursorOverlayEnabled !== false) {
+          const pEl = canvas.parentElement;
+          const cRect = canvas.getBoundingClientRect();
+          const pRect = pEl.getBoundingClientRect();
+          if (cRect.width > 0 && cRect.height > 0 && natW > 0 && natH > 0) {
+            const sX = cRect.width / natW;
+            const sY = cRect.height / natH;
+            const posX = (cRect.left - pRect.left) + (pEl.scrollLeft || 0) + (msg.cursor_x * sX);
+            const posY = (cRect.top - pRect.top) + (pEl.scrollTop || 0) + (msg.cursor_y * sY);
+            cursorEl.style.transform = `translate(${Math.round(posX)}px, ${Math.round(posY)}px)`;
+            cursorEl.style.display = 'block';
+            if (cursorLabel) cursorLabel.innerText = `${msg.cursor_x}, ${msg.cursor_y}`;
+          }
+        } else if (cursorEl) {
+          cursorEl.style.display = 'none';
+        }
+      } else if (cursorEl) {
+        cursorEl.style.display = 'none';
+      }
+
+      attachDesktopCanvasListeners(canvas);
+
+      webDesktopState.fpsCounter++;
+      const now = performance.now();
+      if (now - webDesktopState.lastFpsCheck >= 1000) {
+        const measuredFps = Math.round((webDesktopState.fpsCounter * 1000) / (now - webDesktopState.lastFpsCheck));
+        const fpsEl = document.getElementById('desktop-ws-fps');
+        if (fpsEl) fpsEl.innerText = `${measuredFps} FPS`;
+        webDesktopState.fpsCounter = 0;
+        webDesktopState.lastFpsCheck = now;
+      }
+
+      webDesktopState.byteCounter += (rawByteLen || 0);
+      if (now - webDesktopState.lastByteCheck >= 1000) {
+        const kbps = Math.round((webDesktopState.byteCounter * 8) / (1024 * ((now - webDesktopState.lastByteCheck) / 1000)));
+        const brEl = document.getElementById('desktop-ws-bitrate');
+        if (brEl) brEl.innerText = `${kbps} kbps`;
+        webDesktopState.byteCounter = 0;
+        webDesktopState.lastByteCheck = now;
       }
     }
 
@@ -10542,7 +10616,12 @@
         webDesktopState.ws = null;
       }
       webDesktopState.firstFrameReceived = false;
+      webDesktopState.isImageDecoding = false;
       webDesktopState.activeKeys.clear();
+      if (webDesktopState.virtualModifiers) {
+        webDesktopState.virtualModifiers.forEach((vKey, vCode) => highlightVirtualKey(vCode, vKey, false));
+        webDesktopState.virtualModifiers.clear();
+      }
 
       if (webDesktopState.clipboardAutoSyncTimer) {
         clearInterval(webDesktopState.clipboardAutoSyncTimer);
@@ -10704,6 +10783,10 @@
       });
 
       canvas.addEventListener('mousedown', (e) => {
+        const surf = document.getElementById('desktop-ws-surface-container');
+        if (surf && document.activeElement !== surf) {
+          try { surf.focus({ preventScroll: true }); } catch (_) { surf.focus(); }
+        }
         if (!webDesktopState.interactive) return;
         const coords = getCanvasCoordinates(canvas, e);
         if (!coords) return;
@@ -10915,14 +10998,18 @@
       const btn = document.getElementById('btn-desktop-scaling');
       if (canvas) {
         if (webDesktopState.fitScaling) {
+          canvas.style.width = 'auto';
+          canvas.style.height = 'auto';
           canvas.style.maxWidth = '100%';
           canvas.style.maxHeight = '100%';
-          canvas.style.objectFit = 'contain';
+          canvas.style.objectFit = '';
           if (btn) btn.innerText = 'Fit Window';
         } else {
+          canvas.style.width = 'auto';
+          canvas.style.height = 'auto';
           canvas.style.maxWidth = 'none';
           canvas.style.maxHeight = 'none';
-          canvas.style.objectFit = 'none';
+          canvas.style.objectFit = '';
           if (btn) btn.innerText = '1:1 Native';
         }
       }
@@ -11065,12 +11152,36 @@
         showToast('Please connect to Remote Desktop first', 'info');
         return;
       }
+      const stickyModifiers = ['Control', 'Shift', 'Alt', 'Meta'];
+      if (stickyModifiers.includes(key)) {
+        if (webDesktopState.virtualModifiers.has(code)) {
+          webDesktopState.virtualModifiers.delete(code);
+          highlightVirtualKey(code, key, false);
+          sendDesktopKeyboardEvent('up', { key, code, modifiers: [] });
+          logKeystrokeEvent('up', key, code, []);
+        } else {
+          webDesktopState.virtualModifiers.set(code, key);
+          highlightVirtualKey(code, key, true);
+          sendDesktopKeyboardEvent('down', { key, code, modifiers: [] });
+          logKeystrokeEvent('down', key, code, []);
+        }
+        return;
+      }
+
+      const activeMods = Array.from(webDesktopState.virtualModifiers.values()).map(m => m === 'Control' ? 'ctrl' : (m === 'Meta' ? 'win' : m.toLowerCase()));
       highlightVirtualKey(code, key, true);
-      logKeystrokeEvent('inject', key, code, []);
-      sendDesktopKeyboardEvent('down', { key, code, modifiers: [] });
+      logKeystrokeEvent('inject', key, code, activeMods);
+      sendDesktopKeyboardEvent('down', { key, code, modifiers: activeMods });
       setTimeout(() => {
-        sendDesktopKeyboardEvent('up', { key, code, modifiers: [] });
+        sendDesktopKeyboardEvent('up', { key, code, modifiers: activeMods });
         highlightVirtualKey(code, key, false);
+        if (webDesktopState.virtualModifiers.size > 0) {
+          for (const [mCode, mKey] of webDesktopState.virtualModifiers.entries()) {
+            sendDesktopKeyboardEvent('up', { key: mKey, code: mCode, modifiers: [] });
+            highlightVirtualKey(mCode, mKey, false);
+          }
+          webDesktopState.virtualModifiers.clear();
+        }
       }, 90);
     }
 
@@ -17992,7 +18103,8 @@
       currentStage: 'idle',
       streamSessionId: 0,
       correlationId: null,
-      firstFrameReceived: false
+      firstFrameReceived: false,
+      isImageDecoding: false
     };
 
     function clearAllAppStreamTimers() {
@@ -18168,9 +18280,12 @@
         if (appStreamState.appName) wsUrl.searchParams.set('name', appStreamState.appName);
         wsUrl.searchParams.set('fps', appStreamState.targetFps);
         wsUrl.searchParams.set('quality', appStreamState.quality);
+        wsUrl.searchParams.set('binary', '1');
 
         const ws = new WebSocket(wsUrl.toString());
+        ws.binaryType = 'arraybuffer';
         appStreamState.ws = ws;
+        appStreamState.isImageDecoding = false;
         appStreamState.currentStage = 'ws_connecting';
 
         // Stage Watchdog 1: WS_CONNECT_TIMEOUT (6 seconds)
@@ -18217,6 +18332,10 @@
 
         ws.onmessage = (event) => {
           if (currentSessionId !== appStreamState.streamSessionId) return;
+          if (event.data instanceof ArrayBuffer) {
+            handleAppStreamBinaryFrame(event.data, currentSessionId);
+            return;
+          }
           try {
             const msg = JSON.parse(event.data);
             handleAppStreamMessage(msg, currentSessionId);
@@ -18343,78 +18462,20 @@
 
       if (msg.type === 'frame') {
         if (!msg.data || typeof msg.data !== 'string' || msg.data.length < 50) return;
-
-        // Clear all pending capture watchdogs immediately
-        if (appStreamState.watchdogTimers.agentStart) {
-          clearTimeout(appStreamState.watchdogTimers.agentStart);
-          appStreamState.watchdogTimers.agentStart = null;
-        }
-        if (appStreamState.watchdogTimers.captureStatus) {
-          clearTimeout(appStreamState.watchdogTimers.captureStatus);
-          appStreamState.watchdogTimers.captureStatus = null;
-        }
-        if (appStreamState.watchdogTimers.firstFrame) {
-          clearTimeout(appStreamState.watchdogTimers.firstFrame);
-          appStreamState.watchdogTimers.firstFrame = null;
-        }
+        if (appStreamState.isImageDecoding) return;
 
         const canvas = document.getElementById('app-stream-canvas');
         if (!canvas) return;
 
+        appStreamState.isImageDecoding = true;
         const img = new Image();
         img.onload = () => {
-          if (sessionId && sessionId !== appStreamState.streamSessionId) return;
-
-          // Confirmed first frame decode success!
-          appStreamState.firstFrameReceived = true;
-          appStreamState.currentStage = 'streaming';
-
-          // Hide loading and errors, show canvas
-          document.getElementById('app-stream-loading').style.display = 'none';
-          document.getElementById('app-stream-error').style.display = 'none';
-
-          const minimizedNotice = document.getElementById('app-stream-minimized-notice');
-          if (msg.is_minimized) {
-            if (minimizedNotice) minimizedNotice.style.display = 'flex';
-          } else {
-            if (minimizedNotice) minimizedNotice.style.display = 'none';
-          }
-
-          canvas.style.display = 'block';
-
-          if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
-            canvas.width = img.naturalWidth;
-            canvas.height = img.naturalHeight;
-            const resEl = document.getElementById('app-stream-res');
-            if (resEl) resEl.innerText = `${img.naturalWidth} × ${img.naturalHeight}`;
-          }
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0);
-
-          // Update FPS measurement
-          appStreamState.fpsCounter++;
-          const now = performance.now();
-          if (now - appStreamState.lastFpsCheck >= 1000) {
-            const measuredFps = Math.round((appStreamState.fpsCounter * 1000) / (now - appStreamState.lastFpsCheck));
-            const fpsEl = document.getElementById('app-stream-fps');
-            if (fpsEl) fpsEl.innerText = `${measuredFps} FPS`;
-            appStreamState.fpsCounter = 0;
-            appStreamState.lastFpsCheck = now;
-          }
-
-          // Update Bitrate measurement
-          const byteLen = msg.data.length * 0.75;
-          appStreamState.byteCounter += byteLen;
-          if (now - appStreamState.lastByteCheck >= 1000) {
-            const kbps = Math.round((appStreamState.byteCounter * 8) / (1024 * ((now - appStreamState.lastByteCheck) / 1000)));
-            const brEl = document.getElementById('app-stream-bitrate');
-            if (brEl) brEl.innerText = `${kbps} kbps`;
-            appStreamState.byteCounter = 0;
-            appStreamState.lastByteCheck = now;
-          }
+          appStreamState.isImageDecoding = false;
+          renderDecodedAppSurface(canvas, img, img.naturalWidth, img.naturalHeight, msg, Math.round(msg.data.length * 0.75), sessionId);
         };
 
         img.onerror = () => {
+          appStreamState.isImageDecoding = false;
           if (!appStreamState.firstFrameReceived) {
             showAppStreamError(
               'FRAME_DECODE_FAILED',
@@ -18426,6 +18487,112 @@
 
         const mime = msg.format === 'bmp' ? 'image/bmp' : 'image/jpeg';
         img.src = `data:${mime};base64,${msg.data}`;
+      }
+    }
+
+    function handleAppStreamBinaryFrame(arrayBuf, sessionId) {
+      if (sessionId && sessionId !== appStreamState.streamSessionId) return;
+      if (appStreamState.isImageDecoding) return;
+
+      const parsed = parseCvf1Packet(arrayBuf);
+      if (!parsed) return;
+      const msg = parsed.meta;
+      const imgBytes = parsed.imgBytes;
+
+      const canvas = document.getElementById('app-stream-canvas');
+      if (!canvas) return;
+
+      const mime = msg.format === 'bmp' ? 'image/bmp' : 'image/jpeg';
+      const blob = new Blob([imgBytes], { type: mime });
+      appStreamState.isImageDecoding = true;
+
+      if (typeof createImageBitmap === 'function') {
+        createImageBitmap(blob).then((bitmap) => {
+          appStreamState.isImageDecoding = false;
+          try {
+            renderDecodedAppSurface(canvas, bitmap, bitmap.width, bitmap.height, msg, imgBytes.byteLength, sessionId);
+          } finally {
+            try { bitmap.close(); } catch (_) {}
+          }
+        }).catch(() => {
+          appStreamState.isImageDecoding = false;
+        });
+      } else {
+        const objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onerror = () => {
+          appStreamState.isImageDecoding = false;
+          URL.revokeObjectURL(objUrl);
+        };
+        img.onload = () => {
+          appStreamState.isImageDecoding = false;
+          try {
+            renderDecodedAppSurface(canvas, img, img.naturalWidth, img.naturalHeight, msg, imgBytes.byteLength, sessionId);
+          } finally {
+            URL.revokeObjectURL(objUrl);
+          }
+        };
+        img.src = objUrl;
+      }
+    }
+
+    function renderDecodedAppSurface(canvas, drawable, natW, natH, msg, rawByteLen, sessionId) {
+      if (sessionId && sessionId !== appStreamState.streamSessionId) return;
+
+      if (appStreamState.watchdogTimers.agentStart) {
+        clearTimeout(appStreamState.watchdogTimers.agentStart);
+        appStreamState.watchdogTimers.agentStart = null;
+      }
+      if (appStreamState.watchdogTimers.captureStatus) {
+        clearTimeout(appStreamState.watchdogTimers.captureStatus);
+        appStreamState.watchdogTimers.captureStatus = null;
+      }
+      if (appStreamState.watchdogTimers.firstFrame) {
+        clearTimeout(appStreamState.watchdogTimers.firstFrame);
+        appStreamState.watchdogTimers.firstFrame = null;
+      }
+
+      appStreamState.firstFrameReceived = true;
+      appStreamState.currentStage = 'streaming';
+
+      document.getElementById('app-stream-loading').style.display = 'none';
+      document.getElementById('app-stream-error').style.display = 'none';
+
+      const minimizedNotice = document.getElementById('app-stream-minimized-notice');
+      if (msg.is_minimized) {
+        if (minimizedNotice) minimizedNotice.style.display = 'flex';
+      } else {
+        if (minimizedNotice) minimizedNotice.style.display = 'none';
+      }
+
+      canvas.style.display = 'block';
+
+      if (natW > 0 && natH > 0 && (canvas.width !== natW || canvas.height !== natH)) {
+        canvas.width = natW;
+        canvas.height = natH;
+        const resEl = document.getElementById('app-stream-res');
+        if (resEl) resEl.innerText = `${natW} × ${natH}`;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(drawable, 0, 0);
+
+      appStreamState.fpsCounter++;
+      const now = performance.now();
+      if (now - appStreamState.lastFpsCheck >= 1000) {
+        const measuredFps = Math.round((appStreamState.fpsCounter * 1000) / (now - appStreamState.lastFpsCheck));
+        const fpsEl = document.getElementById('app-stream-fps');
+        if (fpsEl) fpsEl.innerText = `${measuredFps} FPS`;
+        appStreamState.fpsCounter = 0;
+        appStreamState.lastFpsCheck = now;
+      }
+
+      appStreamState.byteCounter += (rawByteLen || 0);
+      if (now - appStreamState.lastByteCheck >= 1000) {
+        const kbps = Math.round((appStreamState.byteCounter * 8) / (1024 * ((now - appStreamState.lastByteCheck) / 1000)));
+        const brEl = document.getElementById('app-stream-bitrate');
+        if (brEl) brEl.innerText = `${kbps} kbps`;
+        appStreamState.byteCounter = 0;
+        appStreamState.lastByteCheck = now;
       }
     }
 

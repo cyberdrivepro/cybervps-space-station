@@ -10563,9 +10563,9 @@ echo "[*] CyberVPS Agent active."
 // =============================================================================
 // WEBSOCKET SERVERS: RELAY FOR AGENTS & STREAMING TERMINAL FOR BROWSER
 // =============================================================================
-const wssRelay = new WebSocketServer({ noServer: true });
-const wssTerminal = new WebSocketServer({ noServer: true });
-const wssAppStream = new WebSocketServer({ noServer: true });
+const wssRelay = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 64 * 1024 * 1024 });
+const wssTerminal = new WebSocketServer({ noServer: true, perMessageDeflate: false });
+const wssAppStream = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 64 * 1024 * 1024 });
 
 function verifyAppStreamAuthorization(request, parsedUrl) {
   const machineId = parsedUrl.searchParams.get('machine_id');
@@ -10823,9 +10823,72 @@ wssRelay.on('connection', (ws, request) => {
     try { ws.pong(); } catch (_) {}
   });
 
-  ws.on('message', (data) => {
+  ws.on('message', (data, isBinary) => {
     ws.isAlive = true;
     ws.missedPings = 0;
+
+    // Fast-path: CVF1 Binary Frame Relay (zero Base64 encoding/decoding overhead)
+    if (isBinary && Buffer.isBuffer(data) && data.length > 8 && data.readUInt32BE(0) === 0x43564631) {
+      try {
+        const headerLen = data.readUInt32BE(4);
+        if (headerLen > 0 && headerLen < 65536 && (8 + headerLen) <= data.length) {
+          const meta = JSON.parse(data.subarray(8, 8 + headerLen).toString('utf8'));
+          const imgBuf = data.subarray(8 + headerLen);
+          const stream = findAppStream(meta.stream_id, meta.correlation_id, meta.machine_id || machineId);
+          if (stream) {
+            if (stream.ackTimer) {
+              clearTimeout(stream.ackTimer);
+              stream.ackTimer = null;
+            }
+            if (!meta.is_diagnostic_frame && stream.firstFrameTimer) {
+              clearTimeout(stream.firstFrameTimer);
+              stream.firstFrameTimer = null;
+            }
+            stream.agentAcked = true;
+
+            if (stream.wsBrowser && stream.wsBrowser.readyState === WebSocket.OPEN) {
+              if (stream.wsBrowser.bufferedAmount > 4 * 1024 * 1024) {
+                stream.droppedFrames = (stream.droppedFrames || 0) + 1;
+                return;
+              }
+              if (!meta.is_diagnostic_frame) {
+                stream.frameCount = (stream.frameCount || 0) + 1;
+              }
+              stream.byteCount = (stream.byteCount || 0) + imgBuf.length;
+
+              if (stream.wsBrowser._binaryFrames) {
+                meta.correlation_id = stream.correlationId || meta.correlation_id;
+                meta.server_relay_timestamp = Date.now();
+                const outHdr = Buffer.from(JSON.stringify(meta), 'utf8');
+                const prefix = Buffer.allocUnsafe(8);
+                prefix.writeUInt32BE(0x43564631, 0);
+                prefix.writeUInt32BE(outHdr.length, 4);
+                stream.wsBrowser.send(Buffer.concat([prefix, outHdr, imgBuf]), { binary: true });
+              } else {
+                stream.wsBrowser.send(JSON.stringify({
+                  type: 'frame',
+                  ...meta,
+                  data: imgBuf.toString('base64'),
+                  correlation_id: stream.correlationId || meta.correlation_id,
+                  server_relay_timestamp: Date.now()
+                }));
+              }
+            } else {
+              sendServerCommand(stream.machineId, {
+                type: stream.desktopMode ? 'RemoteDesktopStop' : 'AppStreamStop',
+                payload: { stream_id: stream.streamId || meta.stream_id }
+              });
+              db.appStreams.delete(stream.streamId || meta.stream_id);
+            }
+          }
+          return;
+        }
+      } catch (e) {
+        console.error('Error handling CVF1 binary frame:', e);
+        return;
+      }
+    }
+
     try {
       const msg = JSON.parse(data.toString());
       const res = handleAgentMessage(ws, msg);
@@ -11137,6 +11200,7 @@ wssTerminal.on('connection', (ws, request) => {
 
 wssAppStream.on('connection', (ws, request) => {
   const parsed = new URL(request.url, 'http://' + (request.headers.host || 'localhost'));
+  ws._binaryFrames = parsed.searchParams.get('binary') === '1';
   const auth = ws._appStreamAuth || verifyAppStreamAuthorization(request, parsed);
 
   if (!auth || !auth.authorized) {

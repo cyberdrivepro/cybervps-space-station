@@ -147,6 +147,9 @@ if sys.platform == "win32":
         si = kwargs.get("startupinfo")
         if si is None or not hasattr(si, "lpAttributeList"):
             cflags = kwargs.get("creationflags", 0)
+            # DETACHED_PROCESS (0x8) and CREATE_NO_WINDOW (0x08000000) are mutually exclusive in CreateProcess
+            if cflags & 0x00000008:
+                cflags = cflags & ~0x00000008
             kwargs["creationflags"] = cflags | 0x08000000  # CREATE_NO_WINDOW
             if si is None:
                 si = subprocess.STARTUPINFO()
@@ -656,6 +659,8 @@ class RelayWebSocket:
         try:
             raw_s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
             raw_s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            raw_s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 2 * 1024 * 1024)
+            raw_s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 * 1024 * 1024)
             if hasattr(socket, "TCP_KEEPIDLE"):
                 raw_s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 20)
             if hasattr(socket, "TCP_KEEPINTVL"):
@@ -861,6 +866,24 @@ class RelayWebSocket:
         finally:
             self._lock.release()
 
+    def send_binary(self, binary_data, skip_if_busy=False):
+        if skip_if_busy:
+            acquired = self._lock.acquire(blocking=False)
+            if not acquired:
+                return False
+        else:
+            self._lock.acquire()
+        try:
+            if not self.sock or not self.connected:
+                return False
+            self._send_frame(self.sock, 0x2, binary_data)
+            return True
+        except Exception:
+            self.connected = False
+            return False
+        finally:
+            self._lock.release()
+
     def _send_frame(self, sock, opcode, data):
         length = len(data)
         header = bytearray([0x80 | opcode])
@@ -923,13 +946,25 @@ class CyberVPSAgent:
         self.swarm_total = int(swarm_total or 1)
         self.swarm_cluster = swarm_cluster or self.machine_id
         self.active_public_tunnel = None
-        if self.ghost_mode and platform.system() == "Windows" and ctypes:
+        if platform.system() == "Windows" and ctypes:
             try:
-                hwnd = ctypes.windll.kernel32.GetConsoleWindow()
-                if hwnd:
-                    ctypes.windll.user32.ShowWindow(hwnd, 0)
+                # Per-Monitor v2 DPI awareness so 4K/High-DPI screens capture true native resolution & 1:1 mouse coordinates
+                try:
+                    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+                except Exception:
+                    try:
+                        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+                    except Exception:
+                        ctypes.windll.user32.SetProcessDPIAware()
             except Exception:
                 pass
+            if self.ghost_mode:
+                try:
+                    hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+                    if hwnd:
+                        ctypes.windll.user32.ShowWindow(hwnd, 0)
+                except Exception:
+                    pass
         self.pid_file = pid_file or os.environ.get("CYBERVPS_PID_FILE") or os.path.join(
             os.environ.get("CYBERVPS_RUN_DIR") or os.path.join(os.path.expanduser("~"), ".cybervps", "run"),
             "agent.pid"
@@ -7257,10 +7292,13 @@ class CyberVPSAgent:
             pass
         return False
 
-    def _encode_hbitmap_to_jpeg(self, hBmp, quality=80):
-        """Hardware-accelerated native Windows GDI+ JPEG encoder. Zero external pip dependencies."""
+    def _encode_hbitmap_to_jpeg_bytes(self, hBmp, quality=100):
+        """Hardware-accelerated native Windows GDI+ JPEG encoder returning raw bytes with zero COM leaks."""
         if not self._ensure_gdiplus():
             return None
+        pStream = None
+        bmp_p = None
+        gdiplus = None
         try:
             import ctypes
             from ctypes import wintypes
@@ -7268,71 +7306,98 @@ class CyberVPSAgent:
             ole32 = ctypes.windll.ole32
             kernel32 = ctypes.windll.kernel32
 
-            kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
-            kernel32.GlobalLock.restype = ctypes.c_void_p
-            kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
-            kernel32.GlobalUnlock.restype = wintypes.BOOL
-            kernel32.GlobalSize.argtypes = [ctypes.c_void_p]
-            kernel32.GlobalSize.restype = ctypes.c_size_t
+            if not getattr(self, "_gdiplus_sigs_init", False):
+                kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+                kernel32.GlobalLock.restype = ctypes.c_void_p
+                kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+                kernel32.GlobalUnlock.restype = wintypes.BOOL
+                kernel32.GlobalSize.argtypes = [ctypes.c_void_p]
+                kernel32.GlobalSize.restype = ctypes.c_size_t
 
-            ole32.CreateStreamOnHGlobal.argtypes = [ctypes.c_void_p, wintypes.BOOL, ctypes.POINTER(ctypes.c_void_p)]
-            ole32.CreateStreamOnHGlobal.restype = wintypes.HRESULT
-            ole32.GetHGlobalFromStream.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
-            ole32.GetHGlobalFromStream.restype = wintypes.HRESULT
+                ole32.CreateStreamOnHGlobal.argtypes = [ctypes.c_void_p, wintypes.BOOL, ctypes.POINTER(ctypes.c_void_p)]
+                ole32.CreateStreamOnHGlobal.restype = wintypes.HRESULT
+                ole32.GetHGlobalFromStream.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+                ole32.GetHGlobalFromStream.restype = wintypes.HRESULT
 
-            gdiplus.GdipCreateBitmapFromHBITMAP.argtypes = [wintypes.HBITMAP, wintypes.HPALETTE, ctypes.POINTER(ctypes.c_void_p)]
-            gdiplus.GdipCreateBitmapFromHBITMAP.restype = ctypes.c_int
-            gdiplus.GdipSaveImageToStream.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-            gdiplus.GdipSaveImageToStream.restype = ctypes.c_int
-            gdiplus.GdipDisposeImage.argtypes = [ctypes.c_void_p]
-            gdiplus.GdipDisposeImage.restype = ctypes.c_int
+                gdiplus.GdipCreateBitmapFromHBITMAP.argtypes = [wintypes.HBITMAP, wintypes.HPALETTE, ctypes.POINTER(ctypes.c_void_p)]
+                gdiplus.GdipCreateBitmapFromHBITMAP.restype = ctypes.c_int
+                gdiplus.GdipSaveImageToStream.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+                gdiplus.GdipSaveImageToStream.restype = ctypes.c_int
+                gdiplus.GdipDisposeImage.argtypes = [ctypes.c_void_p]
+                gdiplus.GdipDisposeImage.restype = ctypes.c_int
+
+                class _GUID(ctypes.Structure):
+                    _fields_ = [('Data1', ctypes.c_ulong), ('Data2', ctypes.c_ushort), ('Data3', ctypes.c_ushort), ('Data4', ctypes.c_ubyte * 8)]
+                class _EncoderParameter(ctypes.Structure):
+                    _fields_ = [('Guid', _GUID), ('NumberOfValues', ctypes.c_ulong), ('Type', ctypes.c_ulong), ('Value', ctypes.c_void_p)]
+                class _EncoderParameters(ctypes.Structure):
+                    _fields_ = [('Count', ctypes.c_uint), ('Parameter', _EncoderParameter * 1)]
+
+                self._jpeg_clsid = _GUID(0x557CF401, 0x1A04, 0x11D3, (ctypes.c_ubyte * 8)(0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E))
+                self._quality_guid = _GUID(0x1D5BE4B5, 0xFA4A, 0x452D, (ctypes.c_ubyte * 8)(0x9C, 0xDD, 0x5D, 0xB3, 0x51, 0x05, 0xE7, 0xEB))
+                self._ep_cls = _EncoderParameters
+                self._iunk_release_proto = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)
+                self._gdiplus_sigs_init = True
 
             bmp_p = ctypes.c_void_p()
             st = gdiplus.GdipCreateBitmapFromHBITMAP(hBmp, 0, ctypes.byref(bmp_p))
             if st != 0 or not bmp_p:
+                bmp_p = None
                 return None
 
-            class GUID(ctypes.Structure):
-                _fields_ = [('Data1', ctypes.c_ulong), ('Data2', ctypes.c_ushort), ('Data3', ctypes.c_ushort), ('Data4', ctypes.c_ubyte * 8)]
-            class EncoderParameter(ctypes.Structure):
-                _fields_ = [('Guid', GUID), ('NumberOfValues', ctypes.c_ulong), ('Type', ctypes.c_ulong), ('Value', ctypes.c_void_p)]
-            class EncoderParameters(ctypes.Structure):
-                _fields_ = [('Count', ctypes.c_uint), ('Parameter', EncoderParameter * 1)]
-
-            jpeg_clsid = GUID(0x557CF401, 0x1A04, 0x11D3, (ctypes.c_ubyte * 8)(0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E))
-            quality_guid = GUID(0x1D5BE4B5, 0xFA4A, 0x452D, (ctypes.c_ubyte * 8)(0x9C, 0xDD, 0x5D, 0xB3, 0x51, 0x05, 0xE7, 0xEB))
-
             pStream = ctypes.c_void_p()
-            ole32.CreateStreamOnHGlobal(None, True, ctypes.byref(pStream))
+            hr = ole32.CreateStreamOnHGlobal(None, True, ctypes.byref(pStream))
+            if hr != 0 or not pStream:
+                pStream = None
+                return None
 
-            q_val = ctypes.c_ulong(min(max(int(quality), 20), 95))
-            ep = EncoderParameters()
+            q_val = ctypes.c_ulong(min(max(int(quality), 20), 100))
+            ep = self._ep_cls()
             ep.Count = 1
-            ep.Parameter[0].Guid = quality_guid
+            ep.Parameter[0].Guid = self._quality_guid
             ep.Parameter[0].NumberOfValues = 1
-            ep.Parameter[0].Type = 4 # EncoderParameterValueTypeLong
+            ep.Parameter[0].Type = 4  # EncoderParameterValueTypeLong
             ep.Parameter[0].Value = ctypes.cast(ctypes.byref(q_val), ctypes.c_void_p)
 
-            res = gdiplus.GdipSaveImageToStream(bmp_p, pStream, ctypes.byref(jpeg_clsid), ctypes.byref(ep))
-            gdiplus.GdipDisposeImage(bmp_p)
-
+            res = gdiplus.GdipSaveImageToStream(bmp_p, pStream, ctypes.byref(self._jpeg_clsid), ctypes.byref(ep))
             if res != 0:
                 return None
 
             hGlobal = ctypes.c_void_p()
-            ole32.GetHGlobalFromStream(pStream, ctypes.byref(hGlobal))
+            if ole32.GetHGlobalFromStream(pStream, ctypes.byref(hGlobal)) != 0 or not hGlobal:
+                return None
             size = kernel32.GlobalSize(hGlobal)
             if size <= 0:
                 return None
             ptr = kernel32.GlobalLock(hGlobal)
             if not ptr:
                 return None
-            raw_bytes = ctypes.string_at(ptr, size)
-            kernel32.GlobalUnlock(hGlobal)
-
-            return base64.b64encode(raw_bytes).decode('ascii')
+            try:
+                return ctypes.string_at(ptr, size)
+            finally:
+                kernel32.GlobalUnlock(hGlobal)
         except Exception:
             return None
+        finally:
+            if bmp_p and gdiplus:
+                try:
+                    gdiplus.GdipDisposeImage(bmp_p)
+                except Exception:
+                    pass
+            if pStream and pStream.value:
+                try:
+                    import ctypes
+                    vtbl = ctypes.cast(pStream, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+                    self._iunk_release_proto(vtbl[2])(pStream)
+                except Exception:
+                    pass
+
+    def _encode_hbitmap_to_jpeg(self, hBmp, quality=100):
+        """Hardware-accelerated native Windows GDI+ JPEG encoder (Base64 string)."""
+        raw = self._encode_hbitmap_to_jpeg_bytes(hBmp, quality=quality)
+        if not raw:
+            return None
+        return base64.b64encode(raw).decode('ascii')
 
     def _create_fallback_notice_bitmap(self, title_text, notice_text, recommendation_text):
         """Creates a high-contrast diagnostic frame when physical display surface is unavailable."""
@@ -7416,11 +7481,52 @@ class CyberVPSAgent:
         except Exception:
             return None
 
-    def _capture_desktop_image(self, quality=80, monitor_idx=0):
-        """Captures full Windows/Linux desktop with real hardware mouse cursor overlay."""
+    def _attach_interactive_desktop_once(self):
+        """Attaches current thread to interactive winsta0\\default once and releases kernel handles safely."""
+        if getattr(self, "_thread_local", None) is None:
+            self._thread_local = threading.local()
+        if getattr(self._thread_local, "desktop_attached", False):
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            if not getattr(self, "_winsta_sigs_init", False):
+                user32.OpenWindowStationW.argtypes = [wintypes.LPCWSTR, wintypes.BOOL, wintypes.DWORD]
+                user32.OpenWindowStationW.restype = wintypes.HANDLE
+                user32.SetProcessWindowStation.argtypes = [wintypes.HANDLE]
+                user32.SetProcessWindowStation.restype = wintypes.BOOL
+                user32.CloseWindowStation.argtypes = [wintypes.HANDLE]
+                user32.CloseWindowStation.restype = wintypes.BOOL
+                user32.OpenDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+                user32.OpenDesktopW.restype = wintypes.HANDLE
+                user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
+                user32.SetThreadDesktop.restype = wintypes.BOOL
+                user32.CloseDesktop.argtypes = [wintypes.HANDLE]
+                user32.CloseDesktop.restype = wintypes.BOOL
+                self._winsta_sigs_init = True
+
+            hWs = user32.OpenWindowStationW("winsta0", False, 0x37F)
+            if hWs:
+                try:
+                    user32.SetProcessWindowStation(hWs)
+                finally:
+                    user32.CloseWindowStation(hWs)
+            hDesk = user32.OpenDesktopW("default", 0, False, 0x1FF)
+            if hDesk:
+                try:
+                    user32.SetThreadDesktop(hDesk)
+                finally:
+                    user32.CloseDesktop(hDesk)
+            self._thread_local.desktop_attached = True
+        except Exception:
+            pass
+
+    def _capture_desktop_image(self, quality=100, monitor_idx=0, return_raw=False, skip_unchanged=False, prev_state=None):
+        """Captures full Windows/Linux desktop with real hardware mouse cursor, DIB cache & delta skip."""
         sys_os = platform.system()
         now_ms = int(time.time() * 1000)
-        quality = min(max(int(quality or 80), 20), 100)
+        quality = min(max(int(quality or 100), 20), 100)
         if sys_os == "Windows":
             try:
                 import ctypes
@@ -7429,25 +7535,8 @@ class CyberVPSAgent:
                 gdi32 = ctypes.windll.gdi32
                 kernel32 = ctypes.windll.kernel32
 
-                # Attach to interactive window station and desktop
-                try:
-                    user32.OpenWindowStationW.argtypes = [wintypes.LPCWSTR, wintypes.BOOL, wintypes.DWORD]
-                    user32.OpenWindowStationW.restype = wintypes.HANDLE
-                    user32.SetProcessWindowStation.argtypes = [wintypes.HANDLE]
-                    user32.SetProcessWindowStation.restype = wintypes.BOOL
-                    user32.OpenDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-                    user32.OpenDesktopW.restype = wintypes.HANDLE
-                    user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
-                    user32.SetThreadDesktop.restype = wintypes.BOOL
-
-                    hWs = user32.OpenWindowStationW("winsta0", False, 0x37F)
-                    if hWs:
-                        user32.SetProcessWindowStation(hWs)
-                    hDesk = user32.OpenDesktopW("default", 0, False, 0x1FF)
-                    if hDesk:
-                        user32.SetThreadDesktop(hDesk)
-                except Exception:
-                    pass
+                # Attach once per worker thread without leaking WinSta/Desktop kernel handles
+                self._attach_interactive_desktop_once()
 
                 # Check Session 0 Isolation
                 current_session = wintypes.DWORD(0)
@@ -7473,7 +7562,10 @@ class CyberVPSAgent:
                             f"Recommended: Launch RustDesk Direct VIP ({getattr(self, 'virtual_ip', '10.77.0.x')}) or connect via 1-Click RDP Bridge."
                         )
                         if fb_bmp:
-                            jpeg_data = self._encode_hbitmap_to_jpeg(fb_bmp, quality=quality)
+                            try:
+                                jpeg_data = self._encode_hbitmap_to_jpeg(fb_bmp, quality=quality)
+                            finally:
+                                gdi32.DeleteObject(fb_bmp)
                             if jpeg_data:
                                 return {
                                     "success": True,
@@ -7505,7 +7597,10 @@ class CyberVPSAgent:
                         f"Recommended: Launch RustDesk Direct VIP ({getattr(self, 'virtual_ip', '10.77.0.x')}) or connect via 1-Click RDP Bridge."
                     )
                     if fb_bmp:
-                        jpeg_data = self._encode_hbitmap_to_jpeg(fb_bmp, quality=quality)
+                        try:
+                            jpeg_data = self._encode_hbitmap_to_jpeg(fb_bmp, quality=quality)
+                        finally:
+                            gdi32.DeleteObject(fb_bmp)
                         if jpeg_data:
                             return {
                                 "success": True,
@@ -7527,24 +7622,70 @@ class CyberVPSAgent:
                         }
                     return {"success": False, "status": "permission_denied", "error": "Unable to acquire desktop DC handle."}
 
-                memDC = gdi32.CreateCompatibleDC(hScreenDC)
-                hBmp = gdi32.CreateCompatibleBitmap(hScreenDC, w, h)
-                oldBmp = gdi32.SelectObject(memDC, hBmp)
+                # Thread-local reusable 32-bit DIBSection cache (avoids 8.3MP alloc/free 60x/sec at 4K)
+                if getattr(self, "_thread_local", None) is None:
+                    self._thread_local = threading.local()
+                cache = getattr(self._thread_local, "desktop_dib", None)
+                if cache and (cache["w"] != w or cache["h"] != h):
+                    try:
+                        gdi32.SelectObject(cache["memDC"], cache["oldBmp"])
+                        gdi32.DeleteObject(cache["hBmp"])
+                        gdi32.DeleteDC(cache["memDC"])
+                    except Exception:
+                        pass
+                    cache = None
+                    self._thread_local.desktop_dib = None
+
+                if not cache:
+                    class _BITMAPINFOHEADER_CAP(ctypes.Structure):
+                        _fields_ = [
+                            ('biSize', wintypes.DWORD), ('biWidth', wintypes.LONG), ('biHeight', wintypes.LONG),
+                            ('biPlanes', wintypes.WORD), ('biBitCount', wintypes.WORD), ('biCompression', wintypes.DWORD),
+                            ('biSizeImage', wintypes.DWORD), ('biXPelsPerMeter', wintypes.LONG), ('biYPelsPerMeter', wintypes.LONG),
+                            ('biClrUsed', wintypes.DWORD), ('biClrImportant', wintypes.DWORD)
+                        ]
+                    bmi = _BITMAPINFOHEADER_CAP()
+                    bmi.biSize = ctypes.sizeof(_BITMAPINFOHEADER_CAP)
+                    bmi.biWidth = w
+                    bmi.biHeight = h  # bottom-up DIB for GetDIBits/DIB compatibility
+                    bmi.biPlanes = 1
+                    bmi.biBitCount = 32
+                    bmi.biCompression = 0
+                    memDC = gdi32.CreateCompatibleDC(hScreenDC)
+                    pBits = ctypes.c_void_p()
+                    hBmp = gdi32.CreateDIBSection(memDC, ctypes.byref(bmi), 0, ctypes.byref(pBits), None, 0)
+                    if not hBmp or not pBits or not pBits.value:
+                        if hBmp:
+                            gdi32.DeleteObject(hBmp)
+                        gdi32.DeleteDC(memDC)
+                        user32.ReleaseDC(None, hScreenDC)
+                        return {"success": False, "status": "capture_encode_failed", "error": "Failed to allocate desktop capture DIB surface."}
+                    oldBmp = gdi32.SelectObject(memDC, hBmp)
+                    n_qwords = (w * h * 4) // 8
+                    qview = (ctypes.c_uint64 * n_qwords).from_address(pBits.value)
+                    cache = {
+                        "w": w, "h": h, "memDC": memDC, "hBmp": hBmp, "oldBmp": oldBmp,
+                        "pBits": pBits, "bmi": bmi, "qview": qview, "step": max(1, n_qwords // 512)
+                    }
+                    self._thread_local.desktop_dib = cache
+
+                memDC = cache["memDC"]
+                hBmp = cache["hBmp"]
 
                 # Capture full desktop (SRCCOPY = 0x00CC0020)
                 blt_ok = gdi32.BitBlt(memDC, 0, 0, w, h, hScreenDC, 0, 0, 0x00CC0020)
+                user32.ReleaseDC(None, hScreenDC)
                 if not blt_ok:
-                    gdi32.SelectObject(memDC, oldBmp)
-                    gdi32.DeleteObject(hBmp)
-                    gdi32.DeleteDC(memDC)
-                    user32.ReleaseDC(None, hScreenDC)
                     fb_bmp = self._create_fallback_notice_bitmap(
                         "CYBERVPS REMOTE DESKTOP SUPERVISOR",
                         f"BitBlt failed to read display surface (Session {current_session.value}, Active console {active_session}). Display surface is currently locked or without interactive monitor.",
                         f"Recommended: Launch RustDesk Direct VIP ({getattr(self, 'virtual_ip', '10.77.0.x')}) or connect via 1-Click RDP Bridge."
                     )
                     if fb_bmp:
-                        jpeg_data = self._encode_hbitmap_to_jpeg(fb_bmp, quality=quality)
+                        try:
+                            jpeg_data = self._encode_hbitmap_to_jpeg(fb_bmp, quality=quality)
+                        finally:
+                            gdi32.DeleteObject(fb_bmp)
                         if jpeg_data:
                             return {
                                 "success": True,
@@ -7566,88 +7707,95 @@ class CyberVPSAgent:
                         }
                     return {"success": False, "status": "permission_denied", "error": "BitBlt failed to capture display buffer."}
 
-                # Draw real-time hardware cursor with accurate hotspot subtraction
+                # Read hardware cursor position & shape before pixel-delta comparison
                 cursor_x = -1
                 cursor_y = -1
                 cursor_visible = False
+                cursor_handle = None
                 try:
-                    class CURSORINFO(ctypes.Structure):
+                    class _CURSORINFO_CAP(ctypes.Structure):
                         _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hCursor", wintypes.HBITMAP), ("ptScreenPos", wintypes.POINT)]
-                    class ICONINFO(ctypes.Structure):
-                        _fields_ = [("fIcon", wintypes.BOOL), ("xHotspot", wintypes.DWORD), ("yHotspot", wintypes.DWORD), ("hbmMask", wintypes.HBITMAP), ("hbmColor", wintypes.HBITMAP)]
-                    ci = CURSORINFO()
-                    ci.cbSize = ctypes.sizeof(CURSORINFO)
-                    if user32.GetCursorInfo(ctypes.byref(ci)):
-                        if ci.flags == 1 and ci.hCursor: # CURSOR_SHOWING = 1
-                            cursor_x = int(ci.ptScreenPos.x)
-                            cursor_y = int(ci.ptScreenPos.y)
-                            cursor_visible = True
-                            ii = ICONINFO()
-                            if user32.GetIconInfo(ci.hCursor, ctypes.byref(ii)):
-                                user32.DrawIconEx(memDC, cursor_x - int(ii.xHotspot), cursor_y - int(ii.yHotspot), ci.hCursor, 0, 0, 0, None, 3)
-                                if ii.hbmMask:
-                                    gdi32.DeleteObject(ii.hbmMask)
-                                if ii.hbmColor:
-                                    gdi32.DeleteObject(ii.hbmColor)
-                            else:
-                                user32.DrawIcon(memDC, cursor_x, cursor_y, ci.hCursor)
+                    ci = _CURSORINFO_CAP()
+                    ci.cbSize = ctypes.sizeof(_CURSORINFO_CAP)
+                    if user32.GetCursorInfo(ctypes.byref(ci)) and ci.flags == 1 and ci.hCursor:
+                        cursor_x = int(ci.ptScreenPos.x)
+                        cursor_y = int(ci.ptScreenPos.y)
+                        cursor_visible = True
+                        cursor_handle = ci.hCursor
                 except Exception:
                     pass
 
-                # Encode to JPEG via GDI+
-                b64_data = self._encode_hbitmap_to_jpeg(hBmp, quality=quality)
+                # Sub-millisecond pixel + cursor delta check to eliminate idle 4K encoding/bandwidth
+                pixel_sig = None
+                if skip_unchanged and prev_state is not None:
+                    try:
+                        pixel_sig = hash(tuple(cache["qview"][0::cache["step"]]))
+                        cur_state_key = (pixel_sig, cursor_x, cursor_y, cursor_visible, w, h, quality)
+                        now_sec = time.time()
+                        if prev_state.get("key") == cur_state_key and (now_sec - prev_state.get("sent_at", 0)) < 2.0:
+                            return {
+                                "success": True,
+                                "unchanged": True,
+                                "width": w,
+                                "height": h,
+                                "cursor_x": cursor_x,
+                                "cursor_y": cursor_y,
+                                "cursor_visible": cursor_visible,
+                                "timestamp": now_ms
+                            }
+                        prev_state["key"] = cur_state_key
+                        prev_state["sent_at"] = now_sec
+                    except Exception:
+                        pass
+
+                # Draw real-time hardware cursor onto DIB with accurate hotspot subtraction
+                if cursor_visible and cursor_handle:
+                    try:
+                        class _ICONINFO_CAP(ctypes.Structure):
+                            _fields_ = [("fIcon", wintypes.BOOL), ("xHotspot", wintypes.DWORD), ("yHotspot", wintypes.DWORD), ("hbmMask", wintypes.HBITMAP), ("hbmColor", wintypes.HBITMAP)]
+                        ii = _ICONINFO_CAP()
+                        if user32.GetIconInfo(cursor_handle, ctypes.byref(ii)):
+                            user32.DrawIconEx(memDC, cursor_x - int(ii.xHotspot), cursor_y - int(ii.yHotspot), cursor_handle, 0, 0, 0, None, 3)
+                            if ii.hbmMask:
+                                gdi32.DeleteObject(ii.hbmMask)
+                            if ii.hbmColor:
+                                gdi32.DeleteObject(ii.hbmColor)
+                        else:
+                            user32.DrawIcon(memDC, cursor_x, cursor_y, cursor_handle)
+                    except Exception:
+                        pass
+
+                # Encode to raw JPEG bytes via GDI+ (zero COM leak)
+                raw_encoded = self._encode_hbitmap_to_jpeg_bytes(hBmp, quality=quality)
                 fmt = "jpeg"
 
-                # Fallback to DIBits / PIL / pure raw BMP if GDI+ was not available
-                if not b64_data:
+                # Fallback to PIL / raw BMP if GDI+ unavailable
+                if not raw_encoded:
                     try:
-                        class BITMAPINFOHEADER(ctypes.Structure):
-                            _fields_ = [('biSize', wintypes.DWORD), ('biWidth', wintypes.LONG), ('biHeight', wintypes.LONG),
-                                        ('biPlanes', wintypes.WORD), ('biBitCount', wintypes.WORD), ('biCompression', wintypes.DWORD),
-                                        ('biSizeImage', wintypes.DWORD), ('biXPelsPerMeter', wintypes.LONG), ('biYPelsPerMeter', wintypes.LONG),
-                                        ('biClrUsed', wintypes.DWORD), ('biClrImportant', wintypes.DWORD)]
-                        bmi = BITMAPINFOHEADER()
-                        bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
-                        bmi.biWidth = w
-                        bmi.biHeight = h
-                        bmi.biPlanes = 1
-                        bmi.biBitCount = 32
-                        bmi.biCompression = 0
-                        buf_size = w * h * 4
-                        buf = ctypes.create_string_buffer(buf_size)
-                        gdi32.GetDIBits(memDC, hBmp, 0, h, buf, ctypes.byref(bmi), 0)
-                        raw_bytes = buf.raw
-
+                        raw_bytes = ctypes.string_at(cache["pBits"].value, w * h * 4)
                         try:
                             from PIL import Image
-                            import io
                             img = Image.frombuffer('RGBA', (w, h), raw_bytes, 'raw', 'BGRA', 0, -1)
                             out_io = io.BytesIO()
                             img.convert('RGB').save(out_io, format='JPEG', quality=quality)
-                            b64_data = base64.b64encode(out_io.getvalue()).decode('ascii')
+                            raw_encoded = out_io.getvalue()
                             fmt = "jpeg"
                         except Exception:
-                            import struct
                             file_size = 54 + (w * h * 3)
                             bmp_hdr = struct.pack('<2sIHHI', b'BM', file_size, 0, 0, 54)
                             dib_hdr = struct.pack('<IIIHHIIIIII', 40, w, h, 1, 24, 0, w * h * 3, 2835, 2835, 0, 0)
                             rgb_bytes = bytearray(w * h * 3)
                             for i in range(w * h):
                                 rgb_bytes[i*3 : i*3+3] = raw_bytes[i*4 : i*4+3]
-                            b64_data = base64.b64encode(bmp_hdr + dib_hdr + rgb_bytes).decode('ascii')
+                            raw_encoded = bmp_hdr + dib_hdr + bytes(rgb_bytes)
                             fmt = "bmp"
                     except Exception:
                         pass
 
-                gdi32.SelectObject(memDC, oldBmp)
-                gdi32.DeleteObject(hBmp)
-                gdi32.DeleteDC(memDC)
-                user32.ReleaseDC(None, hScreenDC)
-
-                if not b64_data:
+                if not raw_encoded:
                     return {"success": False, "status": "capture_encode_failed", "error": "Failed to encode desktop frame buffer."}
 
-                return {
+                res_dict = {
                     "success": True,
                     "has_gui": True,
                     "desktop_mode": True,
@@ -7656,12 +7804,16 @@ class CyberVPSAgent:
                     "height": h,
                     "is_minimized": False,
                     "format": fmt,
-                    "data": b64_data,
                     "cursor_x": cursor_x,
                     "cursor_y": cursor_y,
                     "cursor_visible": cursor_visible,
                     "timestamp": now_ms
                 }
+                if return_raw:
+                    res_dict["raw_bytes"] = raw_encoded
+                else:
+                    res_dict["data"] = base64.b64encode(raw_encoded).decode('ascii')
+                return res_dict
             except Exception as e:
                 return {"success": False, "status": "capture_error", "error": f"Exception capturing full desktop: {e}"}
         else:
@@ -7757,14 +7909,14 @@ class CyberVPSAgent:
             )
             return {"success": False, "status": "no_display", "error": err_msg, "has_xvfb": has_xvfb}
 
-    def _capture_window_image(self, hwnd=None, pid=None, quality=80, max_w=1920, max_h=1080, app_id=None, app_name=None, desktop_mode=False):
+    def _capture_window_image(self, hwnd=None, pid=None, quality=100, max_w=3840, max_h=2160, app_id=None, app_name=None, desktop_mode=False, return_raw=False, skip_unchanged=False, prev_state=None):
         sys_os = platform.system()
-        quality = min(max(int(quality or 80), 30), 95)
+        quality = min(max(int(quality or 100), 20), 100)
         window_title = ""
 
         # Delegate to full desktop capture if requested or no specific window/pid target
         if desktop_mode or (not hwnd and not pid):
-            return self._capture_desktop_image(quality=quality)
+            return self._capture_desktop_image(quality=quality, return_raw=return_raw, skip_unchanged=skip_unchanged, prev_state=prev_state)
 
         # Resolve target window if hwnd not given or invalid
         if not hwnd or int(hwnd) <= 0:
@@ -7795,21 +7947,7 @@ class CyberVPSAgent:
                 user32 = ctypes.windll.user32
                 gdi32 = ctypes.windll.gdi32
 
-                user32.OpenWindowStationW.argtypes = [wintypes.LPCWSTR, wintypes.BOOL, wintypes.DWORD]
-                user32.OpenWindowStationW.restype = wintypes.HANDLE
-                user32.SetProcessWindowStation.argtypes = [wintypes.HANDLE]
-                user32.SetProcessWindowStation.restype = wintypes.BOOL
-                user32.OpenDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-                user32.OpenDesktopW.restype = wintypes.HANDLE
-                user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
-                user32.SetThreadDesktop.restype = wintypes.BOOL
-
-                hWs = user32.OpenWindowStationW("winsta0", False, 0x37F)
-                if hWs:
-                    user32.SetProcessWindowStation(hWs)
-                hDesk = user32.OpenDesktopW("default", 0, False, 0x1FF)
-                if hDesk:
-                    user32.SetThreadDesktop(hDesk)
+                self._attach_interactive_desktop_once()
 
                 user32.IsWindow.argtypes = [wintypes.HWND]
                 user32.IsWindow.restype = wintypes.BOOL
@@ -7935,10 +8073,10 @@ class CyberVPSAgent:
                     pass
 
                 # Hardware-accelerated GDI+ JPEG encoding first
-                b64_data = self._encode_hbitmap_to_jpeg(hBmp, quality=quality)
+                raw_encoded = self._encode_hbitmap_to_jpeg_bytes(hBmp, quality=quality)
                 fmt = "jpeg"
 
-                if not b64_data:
+                if not raw_encoded:
                     # Fallback to DIBits / PIL / raw bmp if GDI+ not initialized
                     class BITMAPINFOHEADER(ctypes.Structure):
                         _fields_ = [
@@ -7962,24 +8100,22 @@ class CyberVPSAgent:
 
                     try:
                         from PIL import Image
-                        import io
                         img = Image.frombuffer('RGBA', (w, h), raw_bytes, 'raw', 'BGRA', 0, -1)
                         if w > max_w or h > max_h:
                             img.thumbnail((max_w, max_h), Image.Resampling.LANCZOS if hasattr(Image, "Resampling") else Image.ANTIALIAS)
                             w, h = img.size
                         out_io = io.BytesIO()
                         img.convert('RGB').save(out_io, format='JPEG', quality=quality)
-                        b64_data = base64.b64encode(out_io.getvalue()).decode('ascii')
+                        raw_encoded = out_io.getvalue()
                         fmt = "jpeg"
                     except Exception:
-                        import struct
                         file_size = 54 + (w * h * 3)
                         bmp_hdr = struct.pack('<2sIHHI', b'BM', file_size, 0, 0, 54)
                         dib_hdr = struct.pack('<IIIHHIIIIII', 40, w, h, 1, 24, 0, w * h * 3, 2835, 2835, 0, 0)
                         rgb_bytes = bytearray(w * h * 3)
                         for i in range(w * h):
                             rgb_bytes[i*3 : i*3+3] = raw_bytes[i*4 : i*4+3]
-                        b64_data = base64.b64encode(bmp_hdr + dib_hdr + rgb_bytes).decode('ascii')
+                        raw_encoded = bmp_hdr + dib_hdr + bytes(rgb_bytes)
                         fmt = "bmp"
 
                 gdi32.SelectObject(memDC, oldBmp)
@@ -7987,7 +8123,7 @@ class CyberVPSAgent:
                 gdi32.DeleteDC(memDC)
                 user32.ReleaseDC(h_wnd, hwndDC)
 
-                return {
+                res_win = {
                     "success": True,
                     "has_gui": True,
                     "pid": pid,
@@ -7997,12 +8133,16 @@ class CyberVPSAgent:
                     "height": h,
                     "is_minimized": False,
                     "format": fmt,
-                    "data": b64_data,
                     "cursor_x": cursor_x,
                     "cursor_y": cursor_y,
                     "cursor_visible": cursor_visible,
                     "timestamp": int(time.time() * 1000)
                 }
+                if return_raw:
+                    res_win["raw_bytes"] = raw_encoded
+                else:
+                    res_win["data"] = base64.b64encode(raw_encoded).decode('ascii') if raw_encoded else None
+                return res_win
 
             except Exception as e:
                 return {
@@ -8071,8 +8211,10 @@ class CyberVPSAgent:
         quality = stream_cfg.get("quality", 80)
 
         frame_counter = 0
+        total_sent = 0
         last_fps_calc = time.time()
         measured_fps = float(target_fps)
+        prev_capture_state = {}
 
         print(f"[*] Starting live app stream {stream_id} for PID {pid} (target {target_fps} FPS, quality {quality}, corr: {correlation_id})...")
 
@@ -8100,6 +8242,7 @@ class CyberVPSAgent:
             curr_fps = stream_cfg.get("fps", target_fps)
             curr_qual = stream_cfg.get("quality", quality)
             desktop_mode = stream_cfg.get("desktop_mode", False)
+            use_binary = bool(self.ws_relay and self.ws_connected and getattr(self.ws_relay, "authenticated", False))
 
             t0 = time.time()
             try:
@@ -8109,7 +8252,10 @@ class CyberVPSAgent:
                     quality=curr_qual,
                     app_id=app_id,
                     app_name=app_name,
-                    desktop_mode=desktop_mode
+                    desktop_mode=desktop_mode,
+                    return_raw=use_binary,
+                    skip_unchanged=(total_sent > 1),
+                    prev_state=prev_capture_state
                 )
             except Exception as e:
                 res = {"success": False, "status": "capture_error", "error": f"Unexpected capture worker exception: {e}"}
@@ -8122,29 +8268,93 @@ class CyberVPSAgent:
                 last_fps_calc = now
 
             if res.get("success"):
-                if res.get("hwnd") and not curr_hwnd:
-                    stream_cfg["hwnd"] = res.get("hwnd")
+                if not res.get("unchanged"):
+                    if res.get("hwnd") and not curr_hwnd:
+                        stream_cfg["hwnd"] = res.get("hwnd")
 
-                self.send_agent_event({
-                    "type": "RemoteDesktopFrame" if desktop_mode else "AppStreamFrame",
-                    "payload": {
-                        "stream_id": stream_id,
-                        "correlation_id": correlation_id,
-                        "pid": pid,
-                        "hwnd": res.get("hwnd"),
-                        "title": res.get("title", ""),
-                        "width": res.get("width"),
-                        "height": res.get("height"),
-                        "is_minimized": res.get("is_minimized", False),
-                        "has_gui": True,
-                        "desktop_mode": desktop_mode,
-                        "format": res.get("format", "jpeg"),
-                        "data": res.get("data"),
-                        "fps": measured_fps,
-                        "is_diagnostic_frame": res.get("is_diagnostic_frame", False),
-                        "timestamp": int(now * 1000)
-                    }
-                }, skip_if_busy=(frame_counter > 2))
+                    raw_bytes = res.get("raw_bytes")
+                    total_sent += 1
+                    frame_type = "RemoteDesktopFrame" if desktop_mode else "AppStreamFrame"
+                    if use_binary and raw_bytes:
+                        hdr_bytes = json.dumps({
+                            "type": frame_type,
+                            "stream_id": stream_id,
+                            "correlation_id": correlation_id,
+                            "machine_id": self.machine_id,
+                            "pid": pid,
+                            "hwnd": res.get("hwnd"),
+                            "title": res.get("title", ""),
+                            "width": res.get("width"),
+                            "height": res.get("height"),
+                            "is_minimized": res.get("is_minimized", False),
+                            "has_gui": True,
+                            "desktop_mode": desktop_mode,
+                            "format": res.get("format", "jpeg"),
+                            "fps": measured_fps,
+                            "cursor_x": res.get("cursor_x", -1),
+                            "cursor_y": res.get("cursor_y", -1),
+                            "cursor_visible": res.get("cursor_visible", False),
+                            "is_diagnostic_frame": res.get("is_diagnostic_frame", False),
+                            "timestamp": int(now * 1000)
+                        }, separators=(",", ":")).encode("utf-8")
+                        packet = b"CVF1" + struct.pack(">I", len(hdr_bytes)) + hdr_bytes + raw_bytes
+                        try:
+                            sent = self.ws_relay.send_binary(packet, skip_if_busy=(total_sent > 2))
+                        except Exception:
+                            sent = False
+                        if not sent and total_sent <= 2:
+                            b64_fb = base64.b64encode(raw_bytes).decode("ascii")
+                            self.send_agent_event({
+                                "type": frame_type,
+                                "payload": {
+                                    "stream_id": stream_id,
+                                    "correlation_id": correlation_id,
+                                    "pid": pid,
+                                    "hwnd": res.get("hwnd"),
+                                    "title": res.get("title", ""),
+                                    "width": res.get("width"),
+                                    "height": res.get("height"),
+                                    "is_minimized": res.get("is_minimized", False),
+                                    "has_gui": True,
+                                    "desktop_mode": desktop_mode,
+                                    "format": res.get("format", "jpeg"),
+                                    "data": b64_fb,
+                                    "fps": measured_fps,
+                                    "cursor_x": res.get("cursor_x", -1),
+                                    "cursor_y": res.get("cursor_y", -1),
+                                    "cursor_visible": res.get("cursor_visible", False),
+                                    "is_diagnostic_frame": res.get("is_diagnostic_frame", False),
+                                    "timestamp": int(now * 1000)
+                                }
+                            }, skip_if_busy=False)
+                    else:
+                        b64_out = res.get("data")
+                        if not b64_out and raw_bytes:
+                            b64_out = base64.b64encode(raw_bytes).decode("ascii")
+                        self.send_agent_event({
+                            "type": frame_type,
+                            "payload": {
+                                "stream_id": stream_id,
+                                "correlation_id": correlation_id,
+                                "pid": pid,
+                                "hwnd": res.get("hwnd"),
+                                "title": res.get("title", ""),
+                                "width": res.get("width"),
+                                "height": res.get("height"),
+                                "is_minimized": res.get("is_minimized", False),
+                                "has_gui": True,
+                                "desktop_mode": desktop_mode,
+                                "format": res.get("format", "jpeg"),
+                                "data": b64_out,
+                                "fps": measured_fps,
+                                "cursor_x": res.get("cursor_x", -1),
+                                "cursor_y": res.get("cursor_y", -1),
+                                "cursor_visible": res.get("cursor_visible", False),
+                                "is_diagnostic_frame": res.get("is_diagnostic_frame", False),
+                                "timestamp": int(now * 1000)
+                            }
+                        }, skip_if_busy=(total_sent > 2))
+
                 if res.get("is_diagnostic_frame"):
                     self.send_agent_event({
                         "type": "RemoteDesktopStatus" if desktop_mode else "AppStreamStatus",
@@ -8247,8 +8457,8 @@ class CyberVPSAgent:
             correlation_id = payload.get("correlation_id")
             app_id = payload.get("app_id")
             app_name = payload.get("app_name") or payload.get("name")
-            fps = min(max(int(payload.get("fps", 25)), 1), 60)
-            quality = min(max(int(payload.get("quality", 80)), 30), 95)
+            fps = min(max(int(payload.get("fps", 60)), 1), 60)
+            quality = min(max(int(payload.get("quality", 100)), 20), 100)
             desktop_mode = bool(payload.get("desktop_mode", False) or (not hwnd and not pid))
 
             if not stream_id:
@@ -8382,6 +8592,7 @@ class CyberVPSAgent:
             raw_y = float(payload.get("y", 0))
             canvas_w = float(payload.get("canvas_w", 0))
             canvas_h = float(payload.get("canvas_h", 0))
+            delta_x = int(payload.get("delta_x", 0))
             delta_y = int(payload.get("delta_y", 0))
 
             raw_button = payload.get("button", 0)
@@ -8418,7 +8629,7 @@ class CyberVPSAgent:
                 # MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004
                 # MOUSEEVENTF_RIGHTDOWN = 0x0008, MOUSEEVENTF_RIGHTUP = 0x0010
                 # MOUSEEVENTF_MIDDLEDOWN = 0x0020, MOUSEEVENTF_MIDDLEUP = 0x0040
-                # MOUSEEVENTF_WHEEL = 0x0800
+                # MOUSEEVENTF_WHEEL = 0x0800, MOUSEEVENTF_HWHEEL = 0x01000
                 if action == "down":
                     if button == 0:
                         user32.mouse_event(0x0002, 0, 0, 0, 0)
@@ -8444,19 +8655,31 @@ class CyberVPSAgent:
                         user32.mouse_event(0x0020, 0, 0, 0, 0)
                         user32.mouse_event(0x0040, 0, 0, 0, 0)
                 elif action == "dblclick":
-                    user32.mouse_event(0x0002, 0, 0, 0, 0)
-                    user32.mouse_event(0x0004, 0, 0, 0, 0)
-                    time.sleep(0.04)
-                    user32.mouse_event(0x0002, 0, 0, 0, 0)
-                    user32.mouse_event(0x0004, 0, 0, 0, 0)
+                    def _do_dbl():
+                        try:
+                            user32.mouse_event(0x0002, 0, 0, 0, 0)
+                            user32.mouse_event(0x0004, 0, 0, 0, 0)
+                            time.sleep(0.03)
+                            user32.mouse_event(0x0002, 0, 0, 0, 0)
+                            user32.mouse_event(0x0004, 0, 0, 0, 0)
+                        except Exception:
+                            pass
+                    threading.Thread(target=_do_dbl, daemon=True).start()
                 elif action == "contextmenu":
                     user32.mouse_event(0x0008, 0, 0, 0, 0)
                     user32.mouse_event(0x0010, 0, 0, 0, 0)
                 elif action == "wheel":
-                    amount = int(delta_y)
-                    if abs(amount) < 10:
-                        amount *= 120
-                    user32.mouse_event(0x0800, 0, 0, amount, 0)
+                    if delta_y != 0:
+                        # Invert browser positive-down deltaY to Windows negative-down WHEEL_DELTA
+                        amt_y = -int(delta_y)
+                        if abs(amt_y) < 10:
+                            amt_y *= 120
+                        user32.mouse_event(0x0800, 0, 0, amt_y & 0xFFFFFFFF, 0)
+                    if delta_x != 0:
+                        amt_x = int(delta_x)
+                        if abs(amt_x) < 10:
+                            amt_x *= 120
+                        user32.mouse_event(0x01000, 0, 0, amt_x & 0xFFFFFFFF, 0)
             else:
                 # Linux mouse input dispatch via xdotool
                 px_x = int(raw_x)
@@ -8480,49 +8703,128 @@ class CyberVPSAgent:
         except Exception:
             pass
 
+    def _win_send_key_inputs(self, entries):
+        """Dispatches batched Win32 SendInput keyboard structs supporting Extended & Unicode flags."""
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        if not getattr(self, "_win_input_types_init", False):
+            class _MOUSEINPUT(ctypes.Structure):
+                _fields_ = [('dx', wintypes.LONG), ('dy', wintypes.LONG), ('mouseData', wintypes.DWORD),
+                            ('dwFlags', wintypes.DWORD), ('time', wintypes.DWORD), ('dwExtraInfo', ctypes.c_size_t)]
+            class _KEYBDINPUT(ctypes.Structure):
+                _fields_ = [('wVk', wintypes.WORD), ('wScan', wintypes.WORD), ('dwFlags', wintypes.DWORD),
+                            ('time', wintypes.DWORD), ('dwExtraInfo', ctypes.c_size_t)]
+            class _HARDWAREINPUT(ctypes.Structure):
+                _fields_ = [('uMsg', wintypes.DWORD), ('wParamL', wintypes.WORD), ('wParamH', wintypes.WORD)]
+            class _INPUT_U(ctypes.Union):
+                _fields_ = [('mi', _MOUSEINPUT), ('ki', _KEYBDINPUT), ('hi', _HARDWAREINPUT)]
+            class _INPUT(ctypes.Structure):
+                _fields_ = [('type', wintypes.DWORD), ('union', _INPUT_U)]
+            self._WIN_INPUT = _INPUT
+            user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
+            user32.SendInput.restype = wintypes.UINT
+            self._win_input_types_init = True
+
+        n = len(entries)
+        if n == 0:
+            return
+        arr = (self._WIN_INPUT * n)()
+        for idx, (vk_val, scan_val, flags_val) in enumerate(entries):
+            arr[idx].type = 1  # INPUT_KEYBOARD
+            arr[idx].union.ki.wVk = vk_val
+            arr[idx].union.ki.wScan = scan_val
+            arr[idx].union.ki.dwFlags = flags_val
+            arr[idx].union.ki.time = 0
+            arr[idx].union.ki.dwExtraInfo = 0
+        user32.SendInput(n, arr, ctypes.sizeof(self._WIN_INPUT))
+
     def handle_desktop_input_keyboard(self, payload):
-        """Processes remote keyboard events, physical key-down/up, modifier tracking."""
+        """Processes remote keyboard events, physical key-down/up, Unicode text & modifier cleanup."""
         sys_os = platform.system()
         k_type = payload.get("action") or payload.get("type", "keydown")
         if k_type == "down":
             k_type = "keydown"
         elif k_type == "up":
             k_type = "keyup"
+
+        if k_type == "cleanup":
+            self.cleanup_desktop_keys()
+            return
+
         key = payload.get("key", "")
         code = payload.get("code", "")
+        text_str = payload.get("text") if payload.get("text") is not None else key
         vk = int(payload.get("vk", 0))
 
         if sys_os == "Windows":
             try:
                 import ctypes
                 user32 = ctypes.windll.user32
+
+                if k_type == "text" and text_str:
+                    entries = []
+                    for ch in str(text_str):
+                        codepoint = ord(ch)
+                        if codepoint == 10:  # '\n'
+                            entries.append((0x0D, 0, 0))
+                            entries.append((0x0D, 0, 0x0002))
+                        elif codepoint == 9:  # '\t'
+                            entries.append((0x09, 0, 0))
+                            entries.append((0x09, 0, 0x0002))
+                        else:
+                            entries.append((0, codepoint & 0xFFFF, 0x0004))           # KEYEVENTF_UNICODE
+                            entries.append((0, codepoint & 0xFFFF, 0x0004 | 0x0002))  # KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+                    self._win_send_key_inputs(entries)
+                    return
+
                 VK_MAP = {
                     "Enter": 0x0D, "Backspace": 0x08, "Tab": 0x09, "Escape": 0x1B,
                     "Space": 0x20, " ": 0x20, "PageUp": 0x21, "PageDown": 0x22, "End": 0x23, "Home": 0x24,
                     "ArrowLeft": 0x25, "ArrowUp": 0x26, "ArrowRight": 0x27, "ArrowDown": 0x28,
-                    "Delete": 0x2E, "Control": 0x11, "Shift": 0x10, "Alt": 0x12,
-                    "Meta": 0x5B, "Windows": 0x5B,
+                    "PrintScreen": 0x2C, "Insert": 0x2D, "Delete": 0x2E,
+                    "Control": 0x11, "ControlLeft": 0xA2, "ControlRight": 0xA3,
+                    "Shift": 0x10, "ShiftLeft": 0xA0, "ShiftRight": 0xA1,
+                    "Alt": 0x12, "AltLeft": 0xA4, "AltRight": 0xA5,
+                    "Meta": 0x5B, "Windows": 0x5B, "OSLeft": 0x5B, "MetaLeft": 0x5B, "OSRight": 0x5C, "MetaRight": 0x5C,
+                    "ContextMenu": 0x5D, "CapsLock": 0x14, "NumLock": 0x90, "ScrollLock": 0x91, "Pause": 0x13,
                     "F1": 0x70, "F2": 0x71, "F3": 0x72, "F4": 0x73, "F5": 0x74, "F6": 0x75,
-                    "F7": 0x76, "F8": 0x77, "F9": 0x78, "F10": 0x79, "F11": 0x7A, "F12": 0x7B
+                    "F7": 0x76, "F8": 0x77, "F9": 0x78, "F10": 0x79, "F11": 0x7A, "F12": 0x7B,
+                    "Backquote": 0xC0, "Minus": 0xBD, "Equal": 0xBB, "BracketLeft": 0xDB, "BracketRight": 0xDD,
+                    "Backslash": 0xDC, "Semicolon": 0xBA, "Quote": 0xDE, "Comma": 0xBC, "Period": 0xBE, "Slash": 0xBF
+                }
+                EXTENDED_KEYS = {
+                    "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Insert", "Delete",
+                    "Home", "End", "PageUp", "PageDown", "Meta", "MetaLeft", "MetaRight",
+                    "OSLeft", "OSRight", "ControlRight", "AltRight", "PrintScreen", "NumpadEnter", "NumpadDivide"
                 }
 
-                resolved_vk = vk or VK_MAP.get(key)
+                resolved_vk = vk or VK_MAP.get(code) or VK_MAP.get(key)
                 if not resolved_vk and len(key) == 1:
-                    resolved_vk = user32.VkKeyScanW(ord(key)) & 0xFF
+                    scan_res = user32.VkKeyScanW(ord(key))
+                    if scan_res != -1:
+                        resolved_vk = scan_res & 0xFF
+                    else:
+                        # Direct Unicode fallback for characters outside active keyboard layout
+                        cp = ord(key)
+                        flags = 0x0004 | (0x0002 if k_type == "keyup" else 0)
+                        self._win_send_key_inputs([(0, cp & 0xFFFF, flags)])
+                        return
 
                 if not resolved_vk:
                     return
 
+                is_ext = (code in EXTENDED_KEYS) or (key in EXTENDED_KEYS) or (resolved_vk in (0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5))
+                ext_flag = 0x0001 if is_ext else 0
+                scan_code = user32.MapVirtualKeyW(resolved_vk, 0)
+
                 if k_type == "keydown":
-                    user32.keybd_event(resolved_vk, 0, 0, 0)
-                    self.pressed_keys.add(resolved_vk)
+                    self._win_send_key_inputs([(resolved_vk, scan_code, ext_flag)])
+                    self.pressed_keys.add((resolved_vk, scan_code, ext_flag))
                 elif k_type == "keyup":
-                    user32.keybd_event(resolved_vk, 0, 0x0002, 0)
+                    self._win_send_key_inputs([(resolved_vk, scan_code, ext_flag | 0x0002)])
+                    self.pressed_keys.discard((resolved_vk, scan_code, ext_flag))
                     self.pressed_keys.discard(resolved_vk)
-                elif k_type == "text" and key:
-                    for ch in key:
-                        user32.keybd_event(0, ord(ch), 0x0004, 0)
-                        user32.keybd_event(0, ord(ch), 0x0004 | 0x0002, 0)
             except Exception:
                 pass
         else:
@@ -8532,6 +8834,8 @@ class CyberVPSAgent:
                     subprocess.Popen(["xdotool", "keydown", key], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 elif k_type == "keyup" and key:
                     subprocess.Popen(["xdotool", "keyup", key], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                elif k_type == "text" and text_str:
+                    subprocess.Popen(["xdotool", "type", "--clearmodifiers", "--", str(text_str)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except Exception:
                 pass
 
@@ -8540,10 +8844,15 @@ class CyberVPSAgent:
         if platform.system() != "Windows":
             return
         try:
-            import ctypes
-            user32 = ctypes.windll.user32
-            for vk in list(self.pressed_keys):
-                user32.keybd_event(vk, 0, 0x0002, 0)
+            entries = []
+            for item in list(self.pressed_keys):
+                if isinstance(item, tuple):
+                    vk_v, scan_v, ext_v = item
+                    entries.append((vk_v, scan_v, ext_v | 0x0002))
+                else:
+                    entries.append((int(item), 0, 0x0002))
+            if entries:
+                self._win_send_key_inputs(entries)
             self.pressed_keys.clear()
         except Exception:
             pass
@@ -9764,7 +10073,7 @@ class CyberVPSAgent:
         elif c_type in ["AppStreamInputKeyboard", "RemoteDesktopInputKeyboard"]:
             self.handle_desktop_input_keyboard(payload)
         elif c_type in ["AppStreamClipboard", "RemoteDesktopClipboard"]:
-            self.handle_desktop_clipboard(payload)
+            threading.Thread(target=self.handle_desktop_clipboard, args=(payload,), daemon=True).start()
         elif c_type in ["AppStreamSetQuality", "RemoteDesktopSetQuality"]:
             self.handle_desktop_set_quality(payload)
         elif c_type in ["OtaUpdate", "OtaCheck", "FleetUpdate", "UpdateAgent"]:
