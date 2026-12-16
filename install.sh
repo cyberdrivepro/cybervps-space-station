@@ -280,18 +280,26 @@ echo "[*] Transmitting initial registration handshake to Control Plane (${SERVER
 FAST_AUTH="{\"type\":\"Auth\",\"payload\":{\"machine_id\":\"${MACHINE_ID}\",\"token\":\"${TOKEN}\",\"agent_version\":\"2.2-ghost-linux\",\"hostname\":\"${HOSTNAME}\",\"username\":\"${USER_NAME}\",\"os\":\"${OS}\",\"arch\":\"${ARCH}\",\"capabilities\":[\"ghost_mode\",\"sh_native\",\"background_provisioning\",\"remote_reboot\",\"zero_dependency_bootstrap\"],\"profile\":{\"ghost_mode\":true,\"bootstrap\":\"zero_dependency_linux\"}}}"
 
 HANDSHAKE_ACK=0
+H_CODE="000"
+_HANDSHAKE_BODY=""
 if [ "$DOWNLOAD_TOOL" = "curl" ]; then
-  H_CODE="$(curl -4 --connect-timeout 2 --max-time 4 -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${TOKEN}" -d "${FAST_AUTH}" "${SERVER_URL}/api/v1/relay/event" 2>/dev/null || curl --connect-timeout 2 --max-time 4 -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${TOKEN}" -d "${FAST_AUTH}" "${SERVER_URL}/api/v1/relay/event" 2>/dev/null || echo "000")"
+  _RAW_HS="$(curl -4 --connect-timeout 2 --max-time 4 -s -w "\n%{http_code}" -X POST -H "Content-Type: application/json" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${TOKEN}" -d "${FAST_AUTH}" "${SERVER_URL}/api/v1/relay/event" 2>/dev/null || curl --connect-timeout 2 --max-time 4 -s -w "\n%{http_code}" -X POST -H "Content-Type: application/json" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${TOKEN}" -d "${FAST_AUTH}" "${SERVER_URL}/api/v1/relay/event" 2>/dev/null || printf "\n000")"
+  H_CODE="$(printf "%s" "${_RAW_HS}" | tail -n 1 | tr -dc '0-9')"
+  _HANDSHAKE_BODY="$(printf "%s" "${_RAW_HS}" | sed '$d')"
   if [ "$H_CODE" = "200" ] || [ "$H_CODE" = "201" ]; then
     HANDSHAKE_ACK=1
   fi
 elif [ "$DOWNLOAD_TOOL" = "wget" ]; then
-  if http_post_json "${SERVER_URL}/api/v1/relay/event" "${FAST_AUTH}" >/dev/null 2>&1; then
+  _HANDSHAKE_BODY="$(http_post_json "${SERVER_URL}/api/v1/relay/event" "${FAST_AUTH}" 2>/dev/null || true)"
+  if printf "%s" "${_HANDSHAKE_BODY}" | grep -q '"ok":true'; then
+    H_CODE="200"
     HANDSHAKE_ACK=1
   fi
 fi
 
 if [ "$HANDSHAKE_ACK" -eq 1 ]; then
+  _ISSUED_TOK="$(printf "%s" "${_HANDSHAKE_BODY}" | sed -n 's/.*"node_token":"\([^"]*\)".*/\1/p')"
+  [ -n "${_ISSUED_TOK}" ] && TOKEN="${_ISSUED_TOK}"
   echo "  [+] Registration handshake acknowledged by control plane."
 else
   echo "  [*] Handshake dispatched; daemon will complete full enrollment upon startup."
@@ -597,18 +605,20 @@ fi
 # 9. Verify Enrollment with Central Backend
 echo "[*] Connecting and registering host with control plane..."
 
-# Send immediate Auth registration from installer non-blocking in background
-if [ "$DOWNLOAD_TOOL" = "curl" ]; then
-  (curl -4 --connect-timeout 2 --max-time 4 -s -X POST -H "Content-Type: application/json" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${TOKEN}" \
-    -d "{\"type\":\"Auth\",\"payload\":{\"machine_id\":\"${MACHINE_ID}\",\"token\":\"${TOKEN}\",\"hostname\":\"${HOSTNAME}\",\"username\":\"${USER_NAME}\",\"os\":\"${OS}\",\"arch\":\"${ARCH}\"}}" \
-    "${SERVER_URL}/api/v1/relay/event" >/dev/null 2>&1 || \
-   curl --connect-timeout 2 --max-time 4 -s -X POST -H "Content-Type: application/json" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${TOKEN}" \
-    -d "{\"type\":\"Auth\",\"payload\":{\"machine_id\":\"${MACHINE_ID}\",\"token\":\"${TOKEN}\",\"hostname\":\"${HOSTNAME}\",\"username\":\"${USER_NAME}\",\"os\":\"${OS}\",\"arch\":\"${ARCH}\"}}" \
-    "${SERVER_URL}/api/v1/relay/event" >/dev/null 2>&1 || true) &
-elif [ "$DOWNLOAD_TOOL" = "wget" ]; then
-  (wget -T 4 -t 1 -qO- --post-data="{\"type\":\"Auth\",\"payload\":{\"machine_id\":\"${MACHINE_ID}\",\"token\":\"${TOKEN}\",\"hostname\":\"${HOSTNAME}\",\"username\":\"${USER_NAME}\",\"os\":\"${OS}\",\"arch\":\"${ARCH}\"}}" \
-    --header="Content-Type: application/json" --header="X-Machine-ID: ${MACHINE_ID}" --header="X-Enrollment-Token: ${TOKEN}" \
-    "${SERVER_URL}/api/v1/relay/event" >/dev/null 2>&1 || true) &
+# Send immediate Auth registration from installer if Stage 0 didn't already exchange ticket for node_token
+if [ "$HANDSHAKE_ACK" -eq 0 ]; then
+  if [ "$DOWNLOAD_TOOL" = "curl" ]; then
+    (curl -4 --connect-timeout 2 --max-time 4 -s -X POST -H "Content-Type: application/json" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${TOKEN}" \
+      -d "{\"type\":\"Auth\",\"payload\":{\"machine_id\":\"${MACHINE_ID}\",\"token\":\"${TOKEN}\",\"hostname\":\"${HOSTNAME}\",\"username\":\"${USER_NAME}\",\"os\":\"${OS}\",\"arch\":\"${ARCH}\"}}" \
+      "${SERVER_URL}/api/v1/relay/event" >/dev/null 2>&1 || \
+     curl --connect-timeout 2 --max-time 4 -s -X POST -H "Content-Type: application/json" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${TOKEN}" \
+      -d "{\"type\":\"Auth\",\"payload\":{\"machine_id\":\"${MACHINE_ID}\",\"token\":\"${TOKEN}\",\"hostname\":\"${HOSTNAME}\",\"username\":\"${USER_NAME}\",\"os\":\"${OS}\",\"arch\":\"${ARCH}\"}}" \
+      "${SERVER_URL}/api/v1/relay/event" >/dev/null 2>&1 || true) &
+  elif [ "$DOWNLOAD_TOOL" = "wget" ]; then
+    (wget -T 4 -t 1 -qO- --post-data="{\"type\":\"Auth\",\"payload\":{\"machine_id\":\"${MACHINE_ID}\",\"token\":\"${TOKEN}\",\"hostname\":\"${HOSTNAME}\",\"username\":\"${USER_NAME}\",\"os\":\"${OS}\",\"arch\":\"${ARCH}\"}}" \
+      --header="Content-Type: application/json" --header="X-Machine-ID: ${MACHINE_ID}" --header="X-Enrollment-Token: ${TOKEN}" \
+      "${SERVER_URL}/api/v1/relay/event" >/dev/null 2>&1 || true) &
+  fi
 fi
 
 echo "[*] Waiting for fleet enrollment confirmation (up to 15s)..."
