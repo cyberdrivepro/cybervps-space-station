@@ -177,7 +177,8 @@ CyberVPS Space Station is currently an **Active, Production-Capable MVP**.
 ### 🟡 Known Scope, Honest Tradeoffs & Archived Experiments
 - **Remote Desktop Transport**: `RustDesk` is the recommended low-latency engine; the built-in `CVF1` WebSocket JPEG canvas path uses 64px tile-band CRC diffing as a zero-dependency browser fallback (loopback up to ~69 FPS at 4K on Linux/Windows benchmark, WAN-limited to ~1.6–8.1 FPS at 4K depending on uplink bandwidth rather than native hardware 4K60 video encode).
 - **Mode B Kernel Networking**: Requires native TUN/TAP adapter drivers (`root` on Linux, `Administrator` with Wintun on Windows). On unprivileged hosts, falls back to Mode A.
-- **Multi-Node HA Storage**: Multi-node cluster sync requires shared Postgres (`STRICT_HA_REQUIRE_POSTGRES=true`); single-node SQLite WAL deployments emit an explicit `ha_warning`.
+- **Multi-Node HA Storage**: Multi-node `/api/v1/cluster/sync-delta` fails safe by default unless shared Postgres (`DATABASE_URL`) is active (`503 HA_POSTGRES_REQUIRED`); single-node/dev runs must opt out explicitly (`STRICT_HA_REQUIRE_POSTGRES=false`). Operational state (`data/server-state.json`) and DB/migration storage (`StorageManager` `SQLite WAL` / `Postgres`) currently store disjoint layers while the JSON snapshot transitions toward full DB retirement.
+- **Vault Key & SMBIOS DR**: Control-plane vault secrets survive agent-side SMBIOS recovery intact; wiping/rebuilding the Control Plane without backing up `~/.cybervps/.vault.master.key` (or `SOPS_AGE_KEY_FILE` / `ADMIN_SECRET`) creates a fresh empty vault and orphans old ciphertexts.
 - **Public Tunnels**: Prefers self-hosted `PANGOLIN_PUBLIC_URL` when configured, falling back to pinned SHA-256-verified `cloudflared` (`v2026.12.0`), Pinggy, or Daytona.
 - **Deprecated / Archived Paths**: `netbird`, `kopia`, and `beszel` adapters are marked deprecated/optional in `services/adapters/registry.js`; experimental Rust workspace crates reside on branch `rust-relay`; legacy serverless proxy configs reside on branch `legacy-deploy-configs`.
 
@@ -315,7 +316,7 @@ Clicking this URL connects your browser dashboard to your remote backend with li
 | `VIEWER_KEY` | *(Derived or set)* | Optional read-only `viewer` role key for scoped dashboard access. |
 | `ALLOWED_ORIGINS` | *(Allowlist)* | Comma-separated list of additional trusted WebSocket origins. |
 | `ENABLE_TUNNEL` | `true` | Establishes ingress via `PANGOLIN_PUBLIC_URL`, pinned `cloudflared`, Pinggy, or Daytona. |
-| `STRICT_HA_REQUIRE_POSTGRES` | `false` | When `true`, rejects multi-node `/api/v1/cluster/sync-delta` unless backed by Postgres. |
+| `STRICT_HA_REQUIRE_POSTGRES` | `true` (fail-safe) | Rejects multi-node `/api/v1/cluster/sync-delta` without Postgres unless set `false`. |
 | `CYBERVPS_PUBLIC_REST_LIMIT_PER_MIN` | `300` | Per-IP REST rate limit applied to proxied public tunnel traffic. |
 | `VIRTUAL_SUBNET` | `10.77.0.0/24` | CIDR block for Mode B virtual IP address assignment. |
 

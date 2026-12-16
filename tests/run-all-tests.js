@@ -67,6 +67,7 @@ async function runTests() {
       env: {
         ...process.env,
         ENABLE_TUNNEL: 'false',
+        STRICT_HA_REQUIRE_POSTGRES: 'false',
         PAIRING_KEY: 'test_pair_key_123',
         ENROLLMENT_TOKEN: 'test_enroll_token_999',
         ADMIN_SECRET: 'test_admin_secret_123',
@@ -1523,6 +1524,7 @@ async function runTests() {
       env: {
         ...process.env,
         ENABLE_TUNNEL: 'false',
+        STRICT_HA_REQUIRE_POSTGRES: 'false',
         PAIRING_KEY: 'test_pair_key_123',
         ENROLLMENT_TOKEN: 'test_enroll_token_999',
         ADMIN_SECRET: 'test_admin_secret_123',

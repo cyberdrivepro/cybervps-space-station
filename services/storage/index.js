@@ -42,9 +42,12 @@ class StorageManager {
       }
     }
 
-    // 3. Fallback to DurableFileAdapter
+    // 3. Fallback to DurableFileAdapter (isolated filename prevents colliding with operational server-state.json)
     if (!adapter) {
-      adapter = new DurableFileAdapter({ dataDir });
+      adapter = new DurableFileAdapter({
+        dataDir,
+        filePath: options.filePath || path.join(dataDir, 'storage-adapter-state.json')
+      });
       await adapter.connect();
       console.log('[StorageManager] Activated DurableFile atomic JSON storage adapter.');
     }

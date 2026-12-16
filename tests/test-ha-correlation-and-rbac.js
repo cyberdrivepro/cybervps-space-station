@@ -72,7 +72,7 @@ async function runPhase4Tests() {
     fs.rmSync(tmpClusterDir, { recursive: true, force: true });
   }
 
-  // 2. Spawn isolated control plane with STRICT_HA_REQUIRE_POSTGRES=true & low public REST limit for deterministic testing
+  // 2. Spawn isolated control plane WITHOUT DATABASE_URL (testing fail-safe default STRICT_HA_REQUIRE_POSTGRES=true) & low public REST limit
   const port = 18940 + Math.floor(Math.random() * 200);
   const baseUrl = `http://127.0.0.1:${port}`;
   const wsUrl = `ws://127.0.0.1:${port}/api/v1/relay/connect`;
@@ -88,7 +88,6 @@ async function runPhase4Tests() {
       PAIRING_KEY,
       VIEWER_KEY,
       ENROLLMENT_TOKEN: ENROLL_TOKEN,
-      STRICT_HA_REQUIRE_POSTGRES: 'true',
       CYBERVPS_PUBLIC_REST_LIMIT_PER_MIN: '8'
     },
     stdio: ['ignore', 'pipe', 'pipe']

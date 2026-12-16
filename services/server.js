@@ -6448,13 +6448,14 @@ const server = http.createServer(async (req, res) => {
       try {
         const storageMode = getStorageDriverMode(db.storageManager);
         const isSharedPostgres = storageMode === 'postgres';
-        if (process.env.STRICT_HA_REQUIRE_POSTGRES === 'true' && !isSharedPostgres) {
+        const strictHaRequirePostgres = process.env.STRICT_HA_REQUIRE_POSTGRES !== 'false' && process.env.ALLOW_SINGLE_NODE_CLUSTER_SYNC !== 'true';
+        if (strictHaRequirePostgres && !isSharedPostgres) {
           res.writeHead(503, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({
             success: false,
             code: 'HA_POSTGRES_REQUIRED',
             storage_backend: storageMode,
-            error: 'Multi-node HA cluster vector-clock sync requires PostgreSQL (DATABASE_URL) when STRICT_HA_REQUIRE_POSTGRES=true.'
+            error: 'Multi-node HA cluster vector-clock sync requires PostgreSQL (DATABASE_URL) by default. Set STRICT_HA_REQUIRE_POSTGRES=false (or ALLOW_SINGLE_NODE_CLUSTER_SYNC=true) only for non-HA single-node testing.'
           }));
           return;
         }
@@ -6810,6 +6811,7 @@ const server = http.createServer(async (req, res) => {
   // =========================================================================
   if (pathname === '/api/v1/storage/status' && method === 'GET') {
     const mode = getStorageDriverMode(db.storageManager);
+    const strictHaRequirePostgres = process.env.STRICT_HA_REQUIRE_POSTGRES !== 'false' && process.env.ALLOW_SINGLE_NODE_CLUSTER_SYNC !== 'true';
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       success: true,
@@ -6819,7 +6821,8 @@ const server = http.createServer(async (req, res) => {
       sqlite_db_path: (db.storageManager && db.storageManager.dbPath) || path.join(DATA_DIR, 'cybervps-station.db'),
       litestream_config: 'deploy/litestream/litestream.yml',
       state_file: STATE_FILE,
-      strict_ha_require_postgres: process.env.STRICT_HA_REQUIRE_POSTGRES === 'true'
+      persistence_model: 'split_operational_snapshot_and_db_audit',
+      strict_ha_require_postgres: strictHaRequirePostgres
     }));
     return;
   }
