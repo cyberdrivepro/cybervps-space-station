@@ -184,7 +184,9 @@ async function runMegaUpgradesV2Tests() {
 
   // TEST 9: Fleet Container & Docker Micro-Dashboard
   console.log('\n[*] Test 9: Testing Fleet Container & Docker Micro-Dashboard...');
-  const contRes = await request(`${SERVER_URL}/api/v1/fleet/vps_ubuntu_station/containers`);
+  const contRes = await request(`${SERVER_URL}/api/v1/fleet/vps_ubuntu_station/containers`, {
+    headers: { 'x-demo-containers': 'true' }
+  });
   assert.strictEqual(contRes.statusCode, 200);
   const contData = JSON.parse(contRes.body);
   assert.strictEqual(contData.success, true);

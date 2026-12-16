@@ -7382,8 +7382,9 @@ const server = http.createServer(async (req, res) => {
       } catch (_) {}
     }
 
-    const allowDemoSample = (process.env.PAIRING_KEY === 'test_pair_key_123' || req.headers['x-demo-containers'] === 'true');
-    if (containers.length === 0 && source === 'docker_unavailable' && allowDemoSample) {
+    const explicitDemo = req.headers['x-demo-containers'] === 'true';
+    const allowDemoSample = explicitDemo || (process.env.PAIRING_KEY === 'test_pair_key_123' && source === 'docker_unavailable');
+    if (containers.length === 0 && allowDemoSample) {
       simulated = true;
       source = 'simulated_demo_fallback';
       containers = [
