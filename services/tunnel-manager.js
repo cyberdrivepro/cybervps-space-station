@@ -511,7 +511,16 @@ class TunnelManager {
     if (port) this.port = port;
     this.status = 'starting';
 
-    // 1. Check custom PUBLIC_BASE_URL, CYBERVPS_PUBLIC_URL, or PUBLIC_URL
+    // 1. Check Pangolin identity-aware proxy/tunnel (recommended primary ingress) or explicit PUBLIC_BASE_URL
+    const pangolinUrl = process.env.PANGOLIN_PUBLIC_URL || process.env.PANGOLIN_ENDPOINT;
+    if (pangolinUrl) {
+      this.providerName = 'pangolin';
+      this.publicUrl = pangolinUrl.replace(/\/$/, '');
+      this.status = 'connected';
+      console.log(`[+] Using configured Pangolin ingress: ${this.publicUrl}`);
+      return this.getInfo();
+    }
+
     const configuredUrl = process.env.PUBLIC_BASE_URL || process.env.CYBERVPS_PUBLIC_URL || process.env.PUBLIC_URL;
     if (configuredUrl) {
       this.providerName = 'custom';
@@ -663,6 +672,7 @@ class TunnelManager {
     return {
       status: this.status,
       provider: this.providerName,
+      recommended_ingress: 'pangolin',
       public_url: this.publicUrl,
       local_url: `http://127.0.0.1:${this.port}`,
       has_auth: true,

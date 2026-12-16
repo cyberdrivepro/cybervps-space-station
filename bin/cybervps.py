@@ -90,6 +90,74 @@ def is_admin():
             return False
 
 
+def _emit_force_auth_audit(action, allowed, reason, mode):
+    try:
+        audit_file = os.path.join(LOG_DIR, "security_audit.jsonl")
+        argv_redacted = [
+            "[REDACTED]" if (i > 0 and sys.argv[i - 1] in ("--force-auth", "-f")) else a
+            for i, a in enumerate(sys.argv)
+        ]
+        entry = {
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "event": "cli_force_auth",
+            "action": action,
+            "allowed": bool(allowed),
+            "mode": mode,
+            "reason": reason,
+            "pid": os.getpid(),
+            "argv_redacted": argv_redacted,
+        }
+        with open(audit_file, "a", encoding="utf-8") as af:
+            af.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass
+
+
+def _verify_cli_force_auth(candidate, cfg_token):
+    if not candidate or not isinstance(candidate, str) or not candidate.strip():
+        return False, "empty_token", "invalid"
+    cand = candidate.strip()
+    if cand.startswith("cvps_fa_"):
+        parts = cand[8:].split("_")
+        if len(parts) != 3:
+            return False, "malformed_ephemeral_token", "ephemeral"
+        exp_hex, nonce, sig = parts
+        try:
+            expires_ms = int(exp_hex, 16)
+        except ValueError:
+            return False, "invalid_expiry", "ephemeral"
+        if time.time() * 1000 > expires_ms:
+            return False, "expired_token", "ephemeral"
+        secret = os.environ.get("CYBERVPS_FORCE_AUTH_SECRET") or load_local_pairing_key() or cfg_token
+        if not secret:
+            return False, "missing_signing_secret", "ephemeral"
+        expected_sig = hmac.new(secret.encode("utf-8"), f"fa:{exp_hex}:{nonce}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+        if not hmac.compare_digest(sig, expected_sig):
+            return False, "invalid_signature", "ephemeral"
+        replay_file = os.path.join(RUN_DIR, "used_force_auth.json")
+        try:
+            used = {}
+            if os.path.exists(replay_file):
+                with open(replay_file, "r", encoding="utf-8") as rf:
+                    used = json.load(rf) or {}
+            now_ms = int(time.time() * 1000)
+            used = {k: v for k, v in used.items() if isinstance(v, (int, float)) and v > now_ms}
+            if nonce in used:
+                return False, "replayed_single_use_token", "ephemeral"
+            used[nonce] = expires_ms
+            with open(replay_file, "w", encoding="utf-8") as wf:
+                json.dump(used, wf)
+        except Exception:
+            pass
+        return True, "ephemeral_single_use_verified", "ephemeral"
+    env_tok = os.environ.get("CYBERVPS_ADMIN_TOKEN", "")
+    if env_tok and hmac.compare_digest(cand, env_tok):
+        return True, "env_admin_token", "env"
+    if cfg_token and hmac.compare_digest(cand, cfg_token):
+        return True, "legacy_static_token", "static"
+    return False, "token_mismatch", "invalid"
+
+
 def assert_is_admin(action):
     if is_admin():
         return True
@@ -97,18 +165,24 @@ def assert_is_admin(action):
     cfg = load_config()
     token = cfg.get("token", "")
     env_token = os.environ.get("CYBERVPS_ADMIN_TOKEN", "")
-    if env_token and env_token == token:
+    if env_token and token and hmac.compare_digest(env_token, token):
+        _emit_force_auth_audit(action, True, "env_admin_token", "env")
         return True
 
-    # Check sys.argv for --force-auth <token>
+    # Check sys.argv for --force-auth <token> (single-use ephemeral cvps_fa_* preferred; never logged raw; always audited)
     args = sys.argv[1:]
     if "--force-auth" in args:
         try:
             idx = args.index("--force-auth")
-            if idx + 1 < len(args) and args[idx + 1] == token:
-                return True
+            if idx + 1 < len(args):
+                ok, reason, mode = _verify_cli_force_auth(args[idx + 1], token)
+                _emit_force_auth_audit(action, ok, reason, mode)
+                if ok:
+                    return True
         except Exception:
-            pass
+            _emit_force_auth_audit(action, False, "verification_error", "error")
+
+    _emit_force_auth_audit(action, False, "access_denied", "none")
 
     print("================================================================")
     print("  [!] [ACCESS DENIED] Privileged Operation Prohibited           ")

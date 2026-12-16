@@ -1,0 +1,19 @@
+# CyberVPS Space Station - Litestream Continuous SQLite WAL Replication
+# Use for single-node/SQLite deployments to stream WAL changes to a durable replica
+# (local filesystem backup or S3-compatible bucket) without custom replication code.
+#
+# Run:
+#   litestream replicate -config deploy/litestream/litestream.yml
+
+dbs:
+  - path: data/cybervps-station.db
+    replicas:
+      - type: file
+        path: data/litestream_replica
+        sync-interval: 1s
+      # Uncomment for off-box S3-compatible replication:
+      # - type: s3
+      #   bucket: ${LITESTREAM_S3_BUCKET}
+      #   path: cybervps/cybervps-station.db
+      #   endpoint: ${LITESTREAM_S3_ENDPOINT}
+      #   region: ${LITESTREAM_S3_REGION}

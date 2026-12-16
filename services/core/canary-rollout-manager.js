@@ -94,6 +94,8 @@ class CanaryRolloutManager extends EventEmitter {
       canary_stabilized_at: null,
       batch_size: Math.max(1, parseInt(batch_size, 10) || 2),
       canary_timeout_ms,
+      min_agent_protocol: '1.0.0',
+      tolerates_minor_version_lag: true,
       total_eligible_nodes: 1 + pendingMids.length,
       completed_nodes: [],
       failed_nodes: [],

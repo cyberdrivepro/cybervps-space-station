@@ -2159,6 +2159,14 @@ async function runTests() {
   assert(installerConnOut.includes('ALL PUBLIC CONNECTIVITY & INSTALLER TESTS PASSED') || installerConnOut.includes('PASSED'), 'Installer connectivity test must pass');
   console.log('  ✅ Installer host resolution & public connectivity verified.');
 
+  // [TEST 63] Testing Phase-4 HA Quorum/Postgres Gate, Correlation-ID, API Versioning, REST Rate Limit & Scoped Viewer RBAC...
+  console.log('\n[TEST 63] Testing HA Postgres Gate, Correlation-ID, Versioning, REST Rate Limit & Scoped Viewer RBAC...');
+  const phase4Out = execSync(`node "${require('path').join(__dirname, 'test-ha-correlation-and-rbac.js')}"`, {
+    encoding: 'utf-8'
+  });
+  assert(phase4Out.includes('ALL PHASE-4 HA, CORRELATION-ID, VERSIONING & RBAC TESTS PASSED'), 'Phase-4 HA/Correlation/RBAC tests must pass');
+  console.log('  ✅ HA Gate, Correlation-ID, API Version Contract, Public REST Rate Limiting & Scoped RBAC verified.');
+
   // Clean up
   winBridge.stop();
   agentWs.close();

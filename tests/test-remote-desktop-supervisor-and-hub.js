@@ -38,8 +38,8 @@ const { integrationRegistry } = require('../services/adapters/registry');
 const { ADAPTER_STATUS } = require('../services/adapters/base-adapter');
 const { JOB_STATUS } = require('../services/adapters/job-tracker');
 
-const SERVER_URL = 'http://127.0.0.1:8080';
-const WS_URL = 'ws://127.0.0.1:8080';
+const SERVER_URL = process.env.SERVER_URL || 'http://127.0.0.1:8080';
+const WS_URL = SERVER_URL.replace(/^http/, 'ws');
 const PAIRING_KEY = 'test_pair_key_123';
 const ENROLL_TOKEN = 'test_enroll_token_999';
 
@@ -376,26 +376,27 @@ async function runSupervisorAndHubTests() {
   // --------------------------------------------------------------------------
   console.log('\n[*] Test 7: Testing Python Agent Fallback Frame Generation & JPEG Encoding...');
   const pythonScript = `
-import importlib.util, base64
+import importlib.util, base64, sys
 spec = importlib.util.spec_from_file_location('ua', 'agent/universal-agent.py')
 ua = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ua)
 agent = ua.CyberVPSAgent('http://localhost:8080')
 
-# 1. Test fallback memory bitmap synthesis
-fb_bmp = agent._create_fallback_notice_bitmap(
-    'CYBERVPS REMOTE DESKTOP SUPERVISOR',
-    'Display locked in Session 0',
-    'Use RustDesk Direct VIP'
-)
-assert fb_bmp is not None, 'Fallback HBITMAP must be created'
+if sys.platform == 'win32':
+    # 1. Test fallback memory bitmap synthesis
+    fb_bmp = agent._create_fallback_notice_bitmap(
+        'CYBERVPS REMOTE DESKTOP SUPERVISOR',
+        'Display locked in Session 0',
+        'Use RustDesk Direct VIP'
+    )
+    assert fb_bmp is not None, 'Fallback HBITMAP must be created'
 
-# 2. Test native GDI+ JPEG encoding
-b64_jpeg = agent._encode_hbitmap_to_jpeg(fb_bmp, quality=80)
-assert b64_jpeg is not None, 'GDI+ must encode HBITMAP to JPEG base64'
-raw = base64.b64decode(b64_jpeg)
-assert len(raw) > 1000, f'JPEG bytes length must be > 1000, got {len(raw)}'
-assert raw[:3] == b'\\xff\\xd8\\xff', f'JPEG magic header must match \\xff\\xd8\\xff'
+    # 2. Test native GDI+ JPEG encoding
+    b64_jpeg = agent._encode_hbitmap_to_jpeg(fb_bmp, quality=80)
+    assert b64_jpeg is not None, 'GDI+ must encode HBITMAP to JPEG base64'
+    raw = base64.b64decode(b64_jpeg)
+    assert len(raw) > 1000, f'JPEG bytes length must be > 1000, got {len(raw)}'
+    assert raw[:3] == b'\\xff\\xd8\\xff', f'JPEG magic header must match \\xff\\xd8\\xff'
 
 # 3. Test handle_desktop_diagnostics RPC emission
 res = []

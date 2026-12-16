@@ -176,6 +176,38 @@ async function runMegaUpgradesTests() {
   assert.ok(foundRevealed);
   assert.strictEqual(foundRevealed.value, secretVal, 'Decrypted secret must match plaintext original');
 
+  // Rotate vault master key and confirm secret remains decryptable
+  const rotRes = await request(`${SERVER_URL}/api/v1/vault/rotate-key`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ new_master_key: `rotated_test_key_${Date.now()}` })
+  });
+  assert.strictEqual(rotRes.statusCode, 200);
+  const rotData = JSON.parse(rotRes.body);
+  assert.strictEqual(rotData.rotated, true);
+  assert(rotData.reencrypted_count >= 1, 'Key rotation must re-encrypt active vault secrets');
+
+  const postRotReveal = await request(`${SERVER_URL}/api/v1/vault/secrets?reveal=true`);
+  assert.strictEqual(postRotReveal.statusCode, 200);
+  const postRotFound = JSON.parse(postRotReveal.body).secrets.find(s => s.key === secretKey);
+  assert.strictEqual(postRotFound.value, secretVal, 'Secret must decrypt cleanly after master key rotation');
+
+  // Verify Storage status, Security adapter delegation boundary, and RustDesk primary desktop engine
+  const storRes = await request(`${SERVER_URL}/api/v1/storage/status`);
+  assert.strictEqual(storRes.statusCode, 200);
+  const storData = JSON.parse(storRes.body);
+  assert.ok(['postgres', 'sqlite', 'durable_file', 'json_file'].includes(storData.active_driver));
+  assert.strictEqual(storData.litestream_config, 'deploy/litestream/litestream.yml');
+
+  const secCapRes = await request(`${SERVER_URL}/api/v1/security/capabilities`);
+  assert.strictEqual(secCapRes.statusCode, 200);
+  const secCapData = JSON.parse(secCapRes.body);
+  assert.ok(secCapData.delegated_siem_edr.wazuh && secCapData.delegated_siem_edr.crowdsec);
+
+  const rdStatRes = await request(`${SERVER_URL}/api/v1/remote-desktop/status`);
+  assert.strictEqual(rdStatRes.statusCode, 200);
+  assert.strictEqual(JSON.parse(rdStatRes.body).recommended_engine, 'rustdesk');
+
   // Delete
   const vaultDelRes = await request(`${SERVER_URL}/api/v1/vault/secrets`, {
     method: 'DELETE',

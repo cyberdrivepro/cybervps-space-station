@@ -3,12 +3,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cyberdrivepro/cybervps-space-station/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-00f5ff.svg?style=for-the-badge" alt="License"></a>
-  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D%2018.x-38bdf8.svg?style=for-the-badge&logo=node.js" alt="Node.js"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/license-Apache--2.0-00f5ff.svg?style=for-the-badge" alt="License"></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D%2022.x-38bdf8.svg?style=for-the-badge&logo=node.js" alt="Node.js"></a>
   <a href="https://www.python.org"><img src="https://img.shields.io/badge/python-3.8%2B%20Zero--Dep-00ff88.svg?style=for-the-badge&logo=python" alt="Python"></a>
   <a href="#-privilege--permission-matrix"><img src="https://img.shields.io/badge/arch-x86__64%20%7C%20arm64-b026ff.svg?style=for-the-badge" alt="Architecture"></a>
   <a href="docs/SECURITY.md"><img src="https://img.shields.io/badge/security-CSWSH%20%2B%20Token%20Auth-00f5ff.svg?style=for-the-badge" alt="Security"></a>
-  <a href="#-automated-verification-suite"><img src="https://img.shields.io/badge/tests-23%2F23%20passed-00ff88.svg?style=for-the-badge" alt="Tests"></a>
+  <a href="#-automated-verification-suite"><img src="https://img.shields.io/badge/tests-63%20E2E%20suites-00ff88.svg?style=for-the-badge" alt="Tests"></a>
   <a href="https://cyberdrivepro.github.io/cybervps-space-station/"><img src="https://img.shields.io/badge/dashboard-live%20on%20github%20pages-38bdf8.svg?style=for-the-badge" alt="Live Dashboard"></a>
 </p>
 
@@ -163,20 +163,23 @@ For deeper technical specifications, see [docs/ARCHITECTURE.md](docs/ARCHITECTUR
 CyberVPS Space Station is currently an **Active, Production-Capable MVP**.
 
 ### ✅ Fully Implemented & Test-Verified
-- **Control Plane & Relay Core**: Node.js WebSocket relay multiplexing command frames, telemetry, and TCP streams.
+- **Control Plane & Relay Core**: Node.js 22+ (`services/server.js`) WebSocket relay multiplexing command frames, telemetry, TCP streams, `X-Correlation-ID` tracing, and `X-CyberVPS-API-Version` compatibility checks.
 - **Mode A Port Forwarding**: Userspace TCP bridging for all ports 1–65535 with conflict-safe ephemeral port resolution.
-- **Interactive Terminal**: Real-time bi-directional PTY/ConPTY streaming with xterm.js vendor bundles.
+- **Interactive Terminal**: Real-time bi-directional PTY/ConPTY streaming with xterm.js vendor bundles (`os.killpg` process-group cleanup on Linux).
 - **Security Hardening**:
-  - CSWSH origin allowlist rejecting untrusted browser origins (`403`).
-  - Single-use, machine-scoped 60-second terminal tokens (`POST /api/v1/terminal/token`).
-  - Windows `TokenProcess` verifying `TokenIntegrityLevel` = `0x2000` (Medium) and `TokenElevation` = `False`.
-  - Non-privileged agents fail-closed when elevated profiles are requested.
+  - Deny-by-default admin authentication with first-boot `0600` random secret generation (`services/core/pairing-key.js`), auth rate-limiting, and scoped read-only `viewer` role tokens (`POST /api/v1/auth/viewer-token`).
+  - CSWSH origin allowlist rejecting untrusted browser origins (`403`), plus public tunnel REST rate limiting (`CYBERVPS_PUBLIC_REST_LIMIT_PER_MIN`).
+  - Single-use, machine-scoped 60-second terminal tokens (`POST /api/v1/terminal/token`) and ephemeral single-use HMAC `--force-auth` tokens with security audit logging.
+  - Windows `TokenProcess` verifying `TokenIntegrityLevel` = `0x2000` (Medium Integrity) and dangerous privileges stripped.
+- **Storage, Vault & Diagnostics**: Active `SQLiteAdapter` (WAL mode, Litestream replication config in `deploy/litestream/litestream.yml`) or `PostgresAdapter` for multi-node HA (`STRICT_HA_REQUIRE_POSTGRES`), `sops`/`age` + AES-256-GCM vault provider with key rotation, real Docker `ps`/control integration, and timed TCP fleet speed benchmarks.
 - **File & Process RPCs**: Non-blocking file browser with root directory deletion guards (`400`).
 
-### 🟡 Known Scope & Platform Boundaries
-- **Mode B Kernel Networking**: Requires native TUN/TAP adapter drivers (`root` on Linux, `Administrator` with Wintun on Windows). On unprivileged hosts, the system gracefully falls back to Mode A.
-- **Process Enumeration**: Standard user agents can only inspect processes owned by that user account on Windows and Linux.
-- **Zero-IP Public Tunnels**: Relies on third-party tunnel providers (Pinggy, Cloudflare, Daytona) when running inside isolated sandboxes.
+### 🟡 Known Scope, Honest Tradeoffs & Archived Experiments
+- **Remote Desktop Transport**: `RustDesk` is the recommended low-latency engine; the built-in `CVF1` WebSocket JPEG canvas path uses 64px tile-band CRC diffing as a zero-dependency browser fallback (loopback up to ~69 FPS at 4K on Linux/Windows benchmark, WAN-limited to ~1.6–8.1 FPS at 4K depending on uplink bandwidth rather than native hardware 4K60 video encode).
+- **Mode B Kernel Networking**: Requires native TUN/TAP adapter drivers (`root` on Linux, `Administrator` with Wintun on Windows). On unprivileged hosts, falls back to Mode A.
+- **Multi-Node HA Storage**: Multi-node cluster sync requires shared Postgres (`STRICT_HA_REQUIRE_POSTGRES=true`); single-node SQLite WAL deployments emit an explicit `ha_warning`.
+- **Public Tunnels**: Prefers self-hosted `PANGOLIN_PUBLIC_URL` when configured, falling back to pinned SHA-256-verified `cloudflared` (`v2026.12.0`), Pinggy, or Daytona.
+- **Deprecated / Archived Paths**: `netbird`, `kopia`, and `beszel` adapters are marked deprecated/optional in `services/adapters/registry.js`; experimental Rust workspace crates reside on branch `rust-relay`; legacy serverless proxy configs reside on branch `legacy-deploy-configs`.
 
 ---
 
@@ -250,7 +253,7 @@ The Space Station Control Plane will be active on `http://localhost:8080`.
 git clone https://github.com/cyberdrivepro/cybervps-space-station.git
 cd cybervps-space-station
 
-# 2. Install dependencies (Node.js 18+)
+# 2. Install dependencies (Node.js 22+)
 npm install
 
 # 3. Start control plane
@@ -308,9 +311,12 @@ Clicking this URL connects your browser dashboard to your remote backend with li
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `8080` | Port for the HTTP and WebSocket server. |
-| `PAIRING_KEY` | *(Auto-generated)* | Cryptographic master key for client pairing and agent enrollment. |
+| `PAIRING_KEY` | *(Random `0600` file)* | Master admin key generated once at first boot if unset. |
+| `VIEWER_KEY` | *(Derived or set)* | Optional read-only `viewer` role key for scoped dashboard access. |
 | `ALLOWED_ORIGINS` | *(Allowlist)* | Comma-separated list of additional trusted WebSocket origins. |
-| `ENABLE_TUNNEL` | `true` | Automatically attempts to establish public HTTPS tunnel if needed. |
+| `ENABLE_TUNNEL` | `true` | Establishes ingress via `PANGOLIN_PUBLIC_URL`, pinned `cloudflared`, Pinggy, or Daytona. |
+| `STRICT_HA_REQUIRE_POSTGRES` | `false` | When `true`, rejects multi-node `/api/v1/cluster/sync-delta` unless backed by Postgres. |
+| `CYBERVPS_PUBLIC_REST_LIMIT_PER_MIN` | `300` | Per-IP REST rate limit applied to proxied public tunnel traffic. |
 | `VIRTUAL_SUBNET` | `10.77.0.0/24` | CIDR block for Mode B virtual IP address assignment. |
 
 For detailed client configuration file parameters, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
@@ -336,31 +342,28 @@ For the complete security disclosure and threat model, see [docs/SECURITY.md](do
 
 ## 🧪 Automated Verification Suite
 
-Run the full end-to-end verification suite across the entire stack:
+Run the end-to-end verification suite and security checks across the stack:
 
 ```bash
-# Run all 23 integration and control plane tests
+# Verify generated dashboard parity and HTML structure
+node scripts/build-dashboard.js --check
+node tests/check_html_divs.js
+
+# Run all 63 E2E control plane and subsystem test suites
 node tests/run-all-tests.js
 
-# Run agent security and process token tests
-python tests/test-agent-security.py
+# Run fail-closed auth and HA/RBAC/correlation tests
+node tests/test-auth-fail-closed.js
+node tests/test-ha-correlation-and-rbac.js
+
+# Run agent security, tile-diff, --force-auth, and process token tests
+python3 tests/test-agent-security.py
 ```
 
-### Verified Test Cases:
-- **Test 1**: Control Plane Health & Virtual Network Configuration (`10.77.0.0/24`)
-- **Test 2**: All-Port Numeric Boundaries (Port 0 rejected, Port 65535 accepted)
-- **Test 3**: Target Service loopback activation on `127.0.0.1:6767`
-- **Test 4**: Mode B Virtual IP allocation (`10.77.0.64`)
-- **Test 5**: Dynamic port discovery across low, mid, and high ports
-- **Test 6**: Mode A Port Bridge mapping (`127.0.0.1:16767 <-> :6767`)
-- **Test 7**: Bidirectional HTTP data transmission through local Windows port
-- **Test 8**: Conflict-safe port resolution on occupied ports
-- **Test 9–14**: Access endpoints, CLI execution, and HTTP relay fallback
-- **Test 15**: Durable state persistence across server restarts
-- **Test 16–20**: Telemetry SSE stream, File RPCs, Process RPCs, SFTP gateway
-- **Test 21**: Terminal authentication, single-use token acquisition, and CSWSH origin rejection
-- **Test 22**: Windows background terminal with zero unwanted desktop windows
-- **Test 23**: Agent privilege fail-closed and duplicate instance prevention
+### Key Verified Capabilities (`tests/run-all-tests.js` 1–63):
+- **Tests 1–8**: Control Plane Health, All-Port Boundaries (0–65535), Mode B IP allocation, Port Discovery, Mode A Bridging (`127.0.0.1:16767`), Conflict-Safe Ephemeral Resolution.
+- **Tests 9–23**: HTTP Relay Fallback, State Persistence, SSE Telemetry, File/Process RPCs, Single-Use Terminal Tokens, CSWSH Origin Rejection, Silent ConPTY / Linux PTY Process-Group Cleanup.
+- **Tests 24–63**: Fail-closed auth allowlist, Vault/SOPS+age key rotation, SQLite WAL storage + HA gating, Docker fleet controls, Open-Source Adapter registry, Windows Dual-Mode Installer (`ERROR_CANCELLED/1223`), Correlation-ID propagation, Scoped `viewer` RBAC, and API version compatibility.
 
 ---
 
@@ -395,9 +398,9 @@ For detailed diagnostic commands, see [docs/TROUBLESHOOTING.md](docs/TROUBLESHOO
   - [x] Remote file browser with root directory deletion guard.
   - [x] Process and systemd service management RPCs.
 - [ ] **Milestone 4: Fleet Mesh & Enterprise Features**
-  - [ ] Multi-region control plane clustering and relay load balancing.
+  - [x] Scoped `viewer` Role-Based Access Control (RBAC) alongside admin auth.
+  - [ ] Multi-region Postgres-backed control plane clustering and relay load balancing.
   - [ ] Direct Peer-to-Peer encrypted WireGuard / WebRTC data plane.
-  - [ ] Role-Based Access Control (RBAC) and multi-user fleet organization.
 
 ---
 
@@ -406,4 +409,4 @@ For detailed diagnostic commands, see [docs/TROUBLESHOOTING.md](docs/TROUBLESHOO
 Contributions, bug reports, and pull requests are warmly welcomed! Please read our [Security Policy](docs/SECURITY.md) before submitting vulnerability reports.
 
 ### License
-This project is licensed under the **Apache-2.0 License**. See [Cargo.toml](Cargo.toml) for package details.
+This project is licensed under the **Apache-2.0 License** — see [package.json](package.json) for package metadata.

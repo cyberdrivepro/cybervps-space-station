@@ -30,9 +30,11 @@ class StationApiClient {
   }
 
   getHeaders() {
+    const corrId = 'ui_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
     const headers = {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      'X-Correlation-ID': corrId
     };
 
     const pairingKey = this.store.get('pairingKey');

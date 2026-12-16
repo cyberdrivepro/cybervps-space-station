@@ -165,11 +165,33 @@ try:
                                     if (g.Attributes & SE_GROUP_ENABLED) != 0:
                                         has_admin_group = True
 
+                # 5. Query TokenPrivileges (3) and verify enabled dangerous privileges
+                enabled_privs = []
+                advapi32.LookupPrivilegeNameW.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.POINTER(wintypes.DWORD)]
+                advapi32.LookupPrivilegeNameW.restype = wintypes.BOOL
+                advapi32.GetTokenInformation(hToken, 3, None, 0, ctypes.byref(dwLen))
+                if dwLen.value > 0:
+                    bufPrivs = (ctypes.c_byte * dwLen.value)()
+                    if advapi32.GetTokenInformation(hToken, 3, bufPrivs, dwLen.value, ctypes.byref(dwLen)):
+                        priv_count = ctypes.cast(bufPrivs, ctypes.POINTER(wintypes.DWORD)).contents.value
+                        class LUID(ctypes.Structure):
+                            _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+                        class LUID_AND_ATTRIBUTES(ctypes.Structure):
+                            _fields_ = [("Luid", LUID), ("Attributes", wintypes.DWORD)]
+                        pPrivArr = ctypes.cast(ctypes.byref(bufPrivs, 4), ctypes.POINTER(LUID_AND_ATTRIBUTES * priv_count)).contents
+                        for p_item in pPrivArr:
+                            if (p_item.Attributes & 0x00000002) != 0: # SE_PRIVILEGE_ENABLED
+                                name_len = wintypes.DWORD(128)
+                                name_buf = ctypes.create_unicode_buffer(128)
+                                if advapi32.LookupPrivilegeNameW(None, ctypes.byref(p_item.Luid), name_buf, ctypes.byref(name_len)):
+                                    enabled_privs.append(name_buf.value)
+
                 return {
                     "integrity_rid": integrity_rid,
                     "is_elevated": is_token_elevated,
                     "user_sid": user_sid_str,
-                    "has_admin_group": has_admin_group
+                    "has_admin_group": has_admin_group,
+                    "enabled_privileges": enabled_privs
                 }
             finally:
                 kernel32.CloseHandle(hToken)
@@ -219,12 +241,30 @@ try:
                 assert token_info["is_elevated"] is False, "Standard user process must NOT be elevated"
                 assert len(token_info["user_sid"]) > 0, "Standard user process must have valid user SID"
                 assert token_info["has_admin_group"] is False, "Standard user process must NOT have active admin group"
-                print("  ✅ Verified: Standard user process confirmed at Medium integrity level with genuine standard identity.")
+                dangerous_privs = {"SeDebugPrivilege", "SeBackupPrivilege", "SeRestorePrivilege", "SeTakeOwnershipPrivilege", "SeLoadDriverPrivilege"}
+                leaked_privs = dangerous_privs.intersection(set(token_info.get("enabled_privileges", [])))
+                assert not leaked_privs, f"Standard profile must not enable dangerous privileges: {leaked_privs}"
+                print(f"  ✅ Verified: Standard profile token Integrity=0x2000, Elevated=False, DangerousPrivs={len(leaked_privs)}.")
             finally:
                 proc.terminate()
                 if hasattr(proc, "wait"):
                     assert proc.wait(2.0) is not None, "Child process must exit after terminate()"
                 assert agent.is_pid_alive(proc.pid) is False, f"Child PID {proc.pid} must be terminated"
+
+            # Also verify 'auto' profile spawns live terminal shell at Medium Integrity (0x2000) without elevated privileges
+            auto_sid = "test_auto_profile_token"
+            agent.start_terminal_session(auto_sid, cols=80, rows=24, profile="auto")
+            time.sleep(0.3)
+            try:
+                sess = agent.active_terminals.get(auto_sid)
+                assert sess and sess.get("proc"), "Auto profile must launch a live terminal child process"
+                auto_tok = inspect_windows_process_token(sess["proc"])
+                assert auto_tok["integrity_rid"] == 0x2000, f"Auto profile on standard host must be 0x2000, got {hex(auto_tok['integrity_rid'])}"
+                assert auto_tok["is_elevated"] is False
+                assert not dangerous_privs.intersection(set(auto_tok.get("enabled_privileges", [])))
+                print("  ✅ Verified: Auto & Standard terminal profiles enforced at Medium Integrity (0x2000), Admin fails closed.")
+            finally:
+                agent.kill_terminal(auto_sid)
     else:
         # Linux / POSIX: test UID and group separation
         is_root = (os.geteuid() == 0)
@@ -400,6 +440,53 @@ try:
     assert det_res.get("success") is True
     assert det_res["result"]["id"] == first_app["id"]
     print(f"  ✅ Application details query verified for app '{first_app['id']}'.")
+
+    # -------------------------------------------------------------------------
+    # TEST 8: Full-Coverage 64px Tile-Band Frame Diff & --force-auth Single-Use Audit
+    # -------------------------------------------------------------------------
+    print("\n[Test 8] Testing 64px Tile-Band Frame Diff & --force-auth Ephemeral Single-Use + Audit...")
+    import json, zlib, hmac, hashlib, subprocess
+    buf_w, buf_h = 256, 256
+    stride = buf_w * 4
+    frame_a = bytearray(stride * buf_h)
+    frame_b = bytearray(frame_a)
+    # Flip 1 byte in an unaligned corner (simulating small cursor/toast change missed by 512-pixel sampling)
+    frame_b[250 * stride + 250 * 4] = 0xFF
+    bands = [(y, min(buf_h, y + 64)) for y in range(0, buf_h, 64)]
+    h_a = tuple(zlib.crc32(memoryview(frame_a)[y0 * stride : y1 * stride]) for (y0, y1) in bands)
+    h_b = tuple(zlib.crc32(memoryview(frame_b)[y0 * stride : y1 * stride]) for (y0, y1) in bands)
+    assert h_a != h_b, "64px tile-band CRC32 diff must catch even a 1-pixel change"
+    assert sum(1 for a, b in zip(h_a, h_b) if a != b) == 1, "Exactly one 64px band should mark dirty"
+
+    # Ephemeral single-use --force-auth token verification + replay block + redacted audit log
+    fa_dir = tempfile.mkdtemp(prefix="cvps_fa_test_")
+    try:
+        cfg_file = os.path.join(fa_dir, "config.json")
+        with open(cfg_file, "w", encoding="utf-8") as cf:
+            json.dump({"server_url": "http://127.0.0.1:8080", "token": "cfg_static_tok_123", "machine_id": "test_fa"}, cf)
+        secret = "fa_test_secret_999"
+        exp_hex = hex(int(time.time() * 1000) + 60000)[2:]
+        nonce = "a1b2c3d4"
+        sig = hmac.new(secret.encode("utf-8"), f"fa:{exp_hex}:{nonce}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+        fa_tok = f"cvps_fa_{exp_hex}_{nonce}_{sig}"
+        fa_env = {**os.environ, "HOME": fa_dir, "USERPROFILE": fa_dir, "CYBERVPS_FORCE_AUTH_SECRET": secret, "CYBERVPS_ADMIN_TOKEN": ""}
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        cli_script = os.path.join(repo_root, "bin", "cybervps.py")
+
+        # Test privileged command 'stop' via agent script CLI
+        agent_cli_path = os.path.join(repo_root, "agent", "universal-agent.py")
+        r_allow = subprocess.run([sys.executable, agent_cli_path, "--config", cfg_file, "--log-dir", fa_dir, "stop", "--force-auth", fa_tok], env=fa_env, capture_output=True, text=True, timeout=8)
+        assert r_allow.returncode != 5, f"First use of valid ephemeral --force-auth token should be accepted, got {r_allow.returncode}"
+        r_replay = subprocess.run([sys.executable, agent_cli_path, "--config", cfg_file, "--log-dir", fa_dir, "stop", "--force-auth", fa_tok], env=fa_env, capture_output=True, text=True, timeout=8)
+        if not (platform.system() == "Windows" and ctypes.windll.shell32.IsUserAnAdmin() != 0):
+            assert r_replay.returncode == 5, f"Replayed single-use --force-auth token must be rejected with code 5, got {r_replay.returncode}"
+        audit_path = os.path.join(fa_dir, ".cybervps", "logs", "security_audit.jsonl")
+        assert os.path.exists(audit_path), "Must write security_audit.jsonl entry on --force-auth usage"
+        audit_text = open(audit_path, "r", encoding="utf-8").read()
+        assert "[REDACTED]" in audit_text and fa_tok not in audit_text, "Audit log must redact raw --force-auth token"
+        print("  ✅ 64px tile-band diffing & ephemeral single-use --force-auth + audit redaction verified!")
+    finally:
+        shutil.rmtree(fa_dir, ignore_errors=True)
 
     print("\n================================================================")
     print("🎉 ALL AGENT SECURITY, TOKEN INTEGRITY & LIFECYCLE TESTS PASSED!")

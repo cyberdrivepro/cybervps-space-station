@@ -26,8 +26,8 @@ const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
 
-const SERVER_URL = 'http://127.0.0.1:8080';
-const WS_URL = 'ws://127.0.0.1:8080';
+const SERVER_URL = process.env.SERVER_URL || 'http://127.0.0.1:8080';
+const WS_URL = SERVER_URL.replace(/^http/, 'ws');
 const PAIRING_KEY = 'test_pair_key_123';
 const ENROLL_TOKEN = 'test_enroll_token_999';
 

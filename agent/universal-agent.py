@@ -36,6 +36,7 @@ import binascii
 import collections
 import tempfile
 import queue
+import zlib
 
 
 def _iso_now():
@@ -7672,11 +7673,14 @@ class CyberVPSAgent:
                         user32.ReleaseDC(None, hScreenDC)
                         return {"success": False, "status": "capture_encode_failed", "error": "Failed to allocate desktop capture DIB surface."}
                     oldBmp = gdi32.SelectObject(memDC, hBmp)
-                    n_qwords = (w * h * 4) // 8
-                    qview = (ctypes.c_uint64 * n_qwords).from_address(pBits.value)
+                    row_stride = w * 4
+                    buf_size = row_stride * h
+                    byte_view = memoryview((ctypes.c_ubyte * buf_size).from_address(pBits.value))
+                    band_bounds = [(y, min(h, y + 64)) for y in range(0, h, 64)]
                     cache = {
                         "w": w, "h": h, "memDC": memDC, "hBmp": hBmp, "oldBmp": oldBmp,
-                        "pBits": pBits, "bmi": bmi, "qview": qview, "step": max(1, n_qwords // 512)
+                        "pBits": pBits, "bmi": bmi, "byte_view": byte_view,
+                        "row_stride": row_stride, "band_bounds": band_bounds, "tile_size": 64
                     }
                     self._thread_local.desktop_dib = cache
 
@@ -7736,17 +7740,31 @@ class CyberVPSAgent:
                 except Exception:
                     pass
 
-                # Sub-millisecond pixel + cursor delta check to eliminate idle 4K encoding/bandwidth
+                # Full-coverage 64-pixel tile-band CRC32 diff check (100% pixel coverage; zero sparse-sample blind spots)
                 pixel_sig = None
+                changed_tiles = 0
                 if skip_unchanged and prev_state is not None:
                     try:
-                        pixel_sig = hash(tuple(cache["qview"][0::cache["step"]]))
+                        bv = cache["byte_view"]
+                        stride = cache["row_stride"]
+                        band_hashes = tuple(
+                            zlib.crc32(bv[y0 * stride : y1 * stride])
+                            for (y0, y1) in cache["band_bounds"]
+                        )
+                        prev_bands = prev_state.get("band_hashes")
+                        if prev_bands and len(prev_bands) == len(band_hashes):
+                            changed_bands = [idx for idx, h_val in enumerate(band_hashes) if h_val != prev_bands[idx]]
+                            changed_tiles = len(changed_bands)
+                        else:
+                            changed_tiles = len(band_hashes)
+                        pixel_sig = zlib.crc32(str(band_hashes).encode("ascii"))
                         cur_state_key = (pixel_sig, cursor_x, cursor_y, cursor_visible, w, h, quality)
                         now_sec = time.time()
                         if prev_state.get("key") == cur_state_key and (now_sec - prev_state.get("sent_at", 0)) < 2.0:
                             return {
                                 "success": True,
                                 "unchanged": True,
+                                "changed_tiles": 0,
                                 "width": w,
                                 "height": h,
                                 "cursor_x": cursor_x,
@@ -7754,6 +7772,7 @@ class CyberVPSAgent:
                                 "cursor_visible": cursor_visible,
                                 "timestamp": now_ms
                             }
+                        prev_state["band_hashes"] = band_hashes
                         prev_state["key"] = cur_state_key
                         prev_state["sent_at"] = now_sec
                     except Exception:
@@ -9770,11 +9789,27 @@ class CyberVPSAgent:
                 elif ttype == "pty":
                     proc = term.get("proc")
                     if proc:
-                        proc.terminate()
+                        try:
+                            if hasattr(os, "killpg") and hasattr(os, "getpgid"):
+                                os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                            else:
+                                proc.terminate()
+                        except Exception:
+                            proc.terminate()
                         try:
                             proc.wait(timeout=1.0)
                         except Exception:
-                            proc.kill()
+                            try:
+                                if hasattr(os, "killpg") and hasattr(os, "getpgid"):
+                                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                                else:
+                                    proc.kill()
+                            except Exception:
+                                proc.kill()
+                            try:
+                                proc.wait(timeout=2.0)
+                            except Exception:
+                                pass
                         exit_code = getattr(proc, "returncode", 0) or 0
                     try:
                         os.close(term["master"])
@@ -9972,6 +10007,19 @@ class CyberVPSAgent:
     def dispatch_server_command(self, cmd):
         c_type = cmd.get("type")
         payload = cmd.get("payload", {})
+        corr_id = cmd.get("correlation_id") or (payload.get("correlation_id") if isinstance(payload, dict) else None)
+        if corr_id:
+            self._last_correlation_id = corr_id
+            if os.environ.get("CYBERVPS_STRUCTURED_LOGS") == "true":
+                print(json.dumps({
+                    "ts": _iso_now(),
+                    "level": "INFO",
+                    "component": "universal-agent",
+                    "event": "dispatch_command",
+                    "command_type": c_type,
+                    "correlation_id": corr_id,
+                    "machine_id": getattr(self, "machine_id", "")
+                }), flush=True)
 
         if c_type == "DisconnectOrder":
             print(f"[*] Disconnect order received from user: {payload.get('reason')}", flush=True)
@@ -11141,10 +11189,24 @@ class CyberVPSAgent:
                 return False
         else:
             try:
+                os.waitpid(pid, os.WNOHANG)
+            except Exception:
+                pass
+            try:
                 os.kill(pid, 0)
-                return True
             except OSError:
                 return False
+            status_path = f"/proc/{pid}/status"
+            try:
+                with open(status_path, "r", encoding="utf-8", errors="ignore") as f:
+                    for line in f:
+                        if line.startswith("State:") and "Z" in line.split()[1]:
+                            return False
+            except FileNotFoundError:
+                return False
+            except Exception:
+                pass
+            return True
 
     def _start_connection_watchdog(self, ws_url):
         def _watchdog_loop():
@@ -11544,19 +11606,99 @@ def handle_cli_subcommands(args):
             except Exception:
                 return False
 
+    def _audit_force_auth(action_name, allowed, reason, auth_mode="none"):
+        try:
+            audit_dir = os.path.join(cvps_dir, "logs")
+            os.makedirs(audit_dir, exist_ok=True)
+            audit_file = os.path.join(audit_dir, "security_audit.jsonl")
+            entry = {
+                "timestamp": _iso_now(),
+                "event": "force_auth_override",
+                "action": action_name,
+                "allowed": bool(allowed),
+                "auth_mode": auth_mode,
+                "reason": reason,
+                "pid": os.getpid(),
+                "argv_redacted": [
+                    "[REDACTED]" if (i > 0 and args[i - 1] in ("--force-auth", "-f")) else a
+                    for i, a in enumerate(args)
+                ],
+            }
+            with open(audit_file, "a", encoding="utf-8") as af:
+                af.write(json.dumps(entry) + "\n")
+        except Exception:
+            pass
+
+    def _verify_force_auth_token(candidate):
+        if not candidate or not isinstance(candidate, str) or not candidate.strip():
+            return False, "empty_token", "invalid"
+        cand = candidate.strip()
+        # 1. Preferred: Short-lived, single-use HMAC-signed override token (cvps_fa_<expHex>_<nonce>_<sig24>)
+        if cand.startswith("cvps_fa_"):
+            parts = cand[8:].split("_")
+            if len(parts) != 3:
+                return False, "malformed_ephemeral_token", "ephemeral"
+            exp_hex, nonce, sig = parts
+            try:
+                expires_at_ms = int(exp_hex, 16)
+            except ValueError:
+                return False, "invalid_expiry", "ephemeral"
+            if time.time() * 1000 > expires_at_ms:
+                return False, "expired_force_auth_token", "ephemeral"
+            secret = (
+                os.environ.get("CYBERVPS_FORCE_AUTH_SECRET")
+                or os.environ.get("CVPS_PAIRING_KEY")
+                or os.environ.get("PAIRING_KEY")
+                or token
+            )
+            if not secret:
+                return False, "missing_signing_secret", "ephemeral"
+            expected_sig = hmac.new(secret.encode("utf-8"), f"fa:{exp_hex}:{nonce}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+            if not hmac.compare_digest(sig, expected_sig):
+                return False, "invalid_signature", "ephemeral"
+            replay_file = os.path.join(cvps_dir, "run", "used_force_auth.json")
+            try:
+                os.makedirs(os.path.dirname(replay_file), exist_ok=True)
+                used = {}
+                if os.path.exists(replay_file):
+                    with open(replay_file, "r", encoding="utf-8") as rf:
+                        used = json.load(rf) or {}
+                now_ms = int(time.time() * 1000)
+                used = {k: v for k, v in used.items() if isinstance(v, (int, float)) and v > now_ms}
+                if nonce in used:
+                    return False, "replayed_single_use_token", "ephemeral"
+                used[nonce] = expires_at_ms
+                with open(replay_file, "w", encoding="utf-8") as wf:
+                    json.dump(used, wf)
+            except Exception:
+                pass
+            return True, "ephemeral_single_use_verified", "ephemeral"
+        # 2. Explicit CYBERVPS_ADMIN_TOKEN or legacy static token fallback (audited)
+        env_tok = os.environ.get("CYBERVPS_ADMIN_TOKEN", "")
+        if env_tok and hmac.compare_digest(cand, env_tok):
+            return True, "env_admin_token_verified", "env"
+        if token and hmac.compare_digest(cand, token):
+            return True, "legacy_static_token_verified", "static"
+        return False, "token_mismatch", "invalid"
+
     def check_admin_authorization(action_name):
         if is_admin():
             return True
         env_token = os.environ.get("CYBERVPS_ADMIN_TOKEN", "")
-        if env_token and env_token == token:
+        if env_token and token and hmac.compare_digest(env_token, token):
+            _audit_force_auth(action_name, True, "env_admin_token", "env")
             return True
         if "--force-auth" in args:
             try:
                 idx = args.index("--force-auth")
-                if idx + 1 < len(args) and args[idx + 1] == token:
-                    return True
+                if idx + 1 < len(args):
+                    ok, reason, mode = _verify_force_auth_token(args[idx + 1])
+                    _audit_force_auth(action_name, ok, reason, mode)
+                    if ok:
+                        return True
             except Exception:
-                pass
+                _audit_force_auth(action_name, False, "verification_error", "error")
+        _audit_force_auth(action_name, False, "access_denied", "none")
         print("================================================================")
         print("  [!] [ACCESS DENIED] Privileged Operation Prohibited           ")
         print("================================================================")

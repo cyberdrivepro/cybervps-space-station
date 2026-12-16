@@ -27,6 +27,21 @@ const { NetBoxAdapter } = require('./netbox-adapter');
 const { ProvisioningAdapter } = require('./provisioning-adapter');
 const { CosignAdapter } = require('./cosign-adapter');
 
+const DEPRECATED_ADAPTERS = {
+  netbird: {
+    replacement: 'headscale',
+    deprecation_notice: 'Deprecated/optional: use built-in WireGuard mesh export or HeadscaleAdapter instead.'
+  },
+  kopia: {
+    replacement: 'restic',
+    deprecation_notice: 'Deprecated/optional: standardized on ResticAdapter for encrypted snapshot backups.'
+  },
+  beszel: {
+    replacement: 'prometheus',
+    deprecation_notice: 'Deprecated/optional: standardized on PrometheusAdapter (/metrics) and UptimeKumaAdapter.'
+  }
+};
+
 class IntegrationRegistry {
   constructor(options = {}) {
     this.storageFile = options.storageFile || path.join(process.cwd(), 'data', 'integrations_config.json');
@@ -63,6 +78,13 @@ class IntegrationRegistry {
     for (const AdapterClass of defaultClasses) {
       try {
         const instance = new AdapterClass();
+        const dep = DEPRECATED_ADAPTERS[instance.id];
+        if (dep) {
+          instance.deprecated = true;
+          instance.optional = true;
+          instance.replacement = dep.replacement;
+          instance.deprecation_notice = dep.deprecation_notice;
+        }
         this.providers.set(instance.id, instance);
       } catch (err) {
         console.error(`[!] Failed initializing adapter ${AdapterClass.name}:`, err);
@@ -116,6 +138,10 @@ class IntegrationRegistry {
   listProviders() {
     return Array.from(this.providers.values()).map(p => ({
       ...p.getStatus(),
+      deprecated: Boolean(p.deprecated),
+      optional: Boolean(p.optional),
+      replacement: p.replacement || null,
+      deprecation_notice: p.deprecation_notice || null,
       sanitizedConfig: p.getSanitizedConfig()
     }));
   }
