@@ -11,6 +11,32 @@ set -e
 SERVER_URL="${1:-${CYBERVPS_SERVER:-}}"
 TOKEN="${CYBERVPS_TOKEN:-cvps_enroll_master_token}"
 
+# Parse named flags (--server / -s, --token / -t) without breaking positional $1 or server.js injection
+case "${SERVER_URL}" in
+  --server|--token|-s|-t) SERVER_URL="${CYBERVPS_SERVER:-}" ;;
+esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --server|-s)
+      [ -n "${2:-}" ] && SERVER_URL="$2"
+      shift 2
+      continue
+      ;;
+    --server=*)
+      SERVER_URL="${1#*=}"
+      ;;
+    --token|-t)
+      [ -n "${2:-}" ] && TOKEN="$2"
+      shift 2
+      continue
+      ;;
+    --token=*)
+      TOKEN="${1#*=}"
+      ;;
+  esac
+  shift
+done
+
 # Auto-probe active local control plane first for instant 0ms latency
 LOCAL_SERVER_URL="http://127.0.0.1:${PORT:-8080}"
 IS_LOCAL_SERVER_ACTIVE=0
@@ -20,12 +46,16 @@ if command -v curl >/dev/null 2>&1; then
   fi
 fi
 
+USED_LOCAL_FALLBACK=0
 if [ -z "${SERVER_URL}" ]; then
   if [ "$IS_LOCAL_SERVER_ACTIVE" -eq 1 ]; then
     SERVER_URL="${LOCAL_SERVER_URL}"
     echo "[+] Detected active local Control Plane at ${LOCAL_SERVER_URL} (Ultra-Fast Local Mode)"
   else
     SERVER_URL="${LOCAL_SERVER_URL:-http://127.0.0.1:8080}"
+    USED_LOCAL_FALLBACK=1
+    echo "[!] No --server / CYBERVPS_SERVER provided and no active local Control Plane on ${SERVER_URL}."
+    echo "    For remote enrollment, download from your hub (<HUB_URL>/install.sh) or pass --server <URL> --token <TOKEN>."
   fi
 fi
 
@@ -149,6 +179,12 @@ else
 fi
 
 mkdir -p "${INSTALL_BASE}" "${SHADOW_DIR}" "${BIN_DIR}" "${RUN_DIR}" "${LOG_DIR}" 2>/dev/null || true
+
+# Reuse local 0600 enrollment token on the same host if no explicit token was injected
+if [ "${TOKEN}" = "cvps_enroll_master_token" ] && [ -f "${INSTALL_BASE}/.enrollment.token" ]; then
+  _LOCAL_TOK="$(tr -d ' \n\r' < "${INSTALL_BASE}/.enrollment.token" 2>/dev/null || true)"
+  [ -n "${_LOCAL_TOK}" ] && TOKEN="${_LOCAL_TOK}"
+fi
 
 echo "================================================================"
 echo "🛰️  CYBERVPS SPACE STATION - UNIVERSAL HOST AGENT INSTALLER"
@@ -463,11 +499,11 @@ StandardError=append:${LOG_DIR}/agent.log
 [Install]
 WantedBy=multi-user.target
 EOF
-  if systemctl daemon-reload >/dev/null 2>&1 && \
-     systemctl enable cybervps-agent.service >/dev/null 2>&1 && \
-     systemctl restart cybervps-agent.service >/dev/null 2>&1 && \
+  if systemctl --no-ask-password daemon-reload </dev/null >/dev/null 2>&1 && \
+     systemctl --no-ask-password enable cybervps-agent.service </dev/null >/dev/null 2>&1 && \
+     systemctl --no-ask-password restart cybervps-agent.service </dev/null >/dev/null 2>&1 && \
      sleep 1 && \
-     systemctl is-active --quiet cybervps-agent.service 2>/dev/null; then
+     systemctl --no-ask-password is-active --quiet cybervps-agent.service </dev/null 2>/dev/null; then
     SYSTEMD_CONFIGURED=1
     SERVICE_MODE="systemd (root, ghost)"
     # Remove redundant crontab entry so there is only one supervisor
@@ -478,23 +514,28 @@ EOF
   else
     echo "  ⚠️ systemd root service could not be activated in this environment."
     echo "     Falling back to background supervisor (nohup + crontab @reboot)."
-    systemctl disable cybervps-agent.service >/dev/null 2>&1 || true
+    systemctl --no-ask-password disable cybervps-agent.service </dev/null >/dev/null 2>&1 || true
     rm -f "${SERVICE_FILE}" 2>/dev/null || true
   fi
 else
   # Non-root installation: check if systemd user unit + linger is truly supported
   HAS_USER_SYSTEMD=0
   HAS_LINGER=0
-  if command -v systemctl >/dev/null 2>&1 && systemctl --user list-units >/dev/null 2>&1; then
+  if command -v systemctl >/dev/null 2>&1 && systemctl --no-ask-password --user list-units </dev/null >/dev/null 2>&1; then
     HAS_USER_SYSTEMD=1
   fi
 
   if command -v loginctl >/dev/null 2>&1; then
-    loginctl enable-linger "${USER}" >/dev/null 2>&1 || true
+    # Check existing linger status first; only invoke enable-linger non-interactively to avoid pkttyagent noise
     if loginctl show-user "${USER}" --property=Linger 2>/dev/null | grep -qi "Linger=yes"; then
       HAS_LINGER=1
     elif [ -f "/var/lib/systemd/linger/${USER}" ]; then
       HAS_LINGER=1
+    else
+      loginctl --no-ask-password enable-linger "${USER}" </dev/null >/dev/null 2>&1 || true
+      if loginctl show-user "${USER}" --property=Linger 2>/dev/null | grep -qi "Linger=yes" || [ -f "/var/lib/systemd/linger/${USER}" ]; then
+        HAS_LINGER=1
+      fi
     fi
   fi
 
@@ -519,9 +560,9 @@ StandardError=append:${LOG_DIR}/agent.log
 [Install]
 WantedBy=default.target
 EOF
-    if systemctl --user daemon-reload >/dev/null 2>&1 && \
-       systemctl --user enable --now cybervps-agent.service >/dev/null 2>&1 && \
-       systemctl --user is-active --quiet cybervps-agent.service 2>/dev/null; then
+    if systemctl --no-ask-password --user daemon-reload </dev/null >/dev/null 2>&1 && \
+       systemctl --no-ask-password --user enable --now cybervps-agent.service </dev/null >/dev/null 2>&1 && \
+       systemctl --no-ask-password --user is-active --quiet cybervps-agent.service </dev/null 2>/dev/null; then
       SYSTEMD_CONFIGURED=1
       SERVICE_MODE="systemd (user linger, ghost)"
       # Remove redundant crontab entry so there is only one supervisor
@@ -532,8 +573,8 @@ EOF
     else
       echo "  ⚠️ systemd user service could not be activated in this session."
       echo "     Falling back to background daemon + crontab @reboot."
-      systemctl --user stop cybervps-agent.service >/dev/null 2>&1 || true
-      systemctl --user disable cybervps-agent.service >/dev/null 2>&1 || true
+      systemctl --no-ask-password --user stop cybervps-agent.service </dev/null >/dev/null 2>&1 || true
+      systemctl --no-ask-password --user disable cybervps-agent.service </dev/null >/dev/null 2>&1 || true
       rm -f "${USER_SERVICE}" 2>/dev/null || true
     fi
   fi
@@ -570,23 +611,45 @@ elif [ "$DOWNLOAD_TOOL" = "wget" ]; then
     "${SERVER_URL}/api/v1/relay/event" >/dev/null 2>&1 || true) &
 fi
 
-echo "[*] Waiting for fleet enrollment confirmation (up to 20s)..."
+echo "[*] Waiting for fleet enrollment confirmation (up to 15s)..."
 
 ENROLLED=0
-for i in $(seq 1 10); do
-  sleep 1.5
-  if [ "$DOWNLOAD_TOOL" = "curl" ]; then
-    ENROLL_CHECK="$(curl -4 --connect-timeout 2 --max-time 3 -fsSL "${SERVER_URL}/api/v1/machines" 2>/dev/null || curl --connect-timeout 2 --max-time 3 -fsSL "${SERVER_URL}/api/v1/machines" 2>/dev/null || true)"
-  else
-    ENROLL_CHECK="$(wget -T 3 -t 1 -qO- "${SERVER_URL}/api/v1/machines" 2>/dev/null || true)"
+AUTH_REJECTED=0
+SERVER_UNREACHABLE=0
+if [ "$DOWNLOAD_TOOL" = "curl" ]; then
+  if ! curl -4 --connect-timeout 2 --max-time 2 -s -o /dev/null "${SERVER_URL}/health" 2>/dev/null && \
+     ! curl --connect-timeout 2 --max-time 2 -s -o /dev/null "${SERVER_URL}/health" 2>/dev/null; then
+    SERVER_UNREACHABLE=1
   fi
+fi
 
-  if echo "${ENROLL_CHECK}" | grep -q "${MACHINE_ID}"; then
-    ENROLLED=1
-    break
-  fi
-  printf "."
-done
+if [ "$SERVER_UNREACHABLE" -eq 0 ]; then
+  for i in $(seq 1 10); do
+    sleep 1.5
+    CHK_TOKEN="${TOKEN}"
+    if [ -f "${CONFIG_FILE}" ]; then
+      _CFG_TOK="$(grep -o '"token": *"[^"]*"' "${CONFIG_FILE}" 2>/dev/null | head -n 1 | cut -d'"' -f4 || true)"
+      [ -n "${_CFG_TOK}" ] && CHK_TOKEN="${_CFG_TOK}"
+    fi
+    if [ "$DOWNLOAD_TOOL" = "curl" ]; then
+      POLL_CODE="$(curl -4 --connect-timeout 2 --max-time 3 -s -o /dev/null -w "%{http_code}" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${CHK_TOKEN}" "${SERVER_URL}/api/v1/relay/poll?machine_id=${MACHINE_ID}" 2>/dev/null || curl --connect-timeout 2 --max-time 3 -s -o /dev/null -w "%{http_code}" -H "X-Machine-ID: ${MACHINE_ID}" -H "X-Enrollment-Token: ${CHK_TOKEN}" "${SERVER_URL}/api/v1/relay/poll?machine_id=${MACHINE_ID}" 2>/dev/null || echo "000")"
+      if [ "$POLL_CODE" = "200" ]; then
+        ENROLLED=1
+        break
+      elif [ "$POLL_CODE" = "401" ]; then
+        AUTH_REJECTED=1
+        break
+      fi
+    else
+      ENROLL_CHECK="$(wget -T 3 -t 1 -qO- --header="X-Machine-ID: ${MACHINE_ID}" --header="X-Enrollment-Token: ${CHK_TOKEN}" "${SERVER_URL}/api/v1/relay/poll?machine_id=${MACHINE_ID}" 2>/dev/null || true)"
+      if echo "${ENROLL_CHECK}" | grep -q '"commands"'; then
+        ENROLLED=1
+        break
+      fi
+    fi
+    printf "."
+  done
+fi
 echo ""
 
 IS_RUNNING=0
@@ -598,13 +661,23 @@ elif [ -f "${RUN_DIR}/agent.pid" ]; then
     IS_RUNNING=1
     AGENT_PID="${CHK_PID}"
   fi
-elif command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet cybervps-agent.service 2>/dev/null; then
+elif command -v systemctl >/dev/null 2>&1 && systemctl --no-ask-password --user is-active --quiet cybervps-agent.service </dev/null 2>/dev/null; then
+  IS_RUNNING=1
+elif command -v systemctl >/dev/null 2>&1 && systemctl --no-ask-password is-active --quiet cybervps-agent.service </dev/null 2>/dev/null; then
   IS_RUNNING=1
 fi
 
 if [ "$ENROLLED" -eq 1 ]; then
   echo "  ✅ Fleet enrollment verified: Machine [${MACHINE_ID}] is ONLINE!"
   BACKEND_STATUS="Connected & Verified ✅"
+elif [ "$AUTH_REJECTED" -eq 1 ]; then
+  echo "  ⚠️ Authentication rejected (HTTP 401) by ${SERVER_URL}."
+  echo "  👉 Pass a valid enrollment token: cybervps config set token <ENROLLMENT_TOKEN> && cybervps restart"
+  BACKEND_STATUS="Auth Rejected (401) ⚠️"
+elif [ "$SERVER_UNREACHABLE" -eq 1 ]; then
+  echo "  ⚠️ Control Plane unreachable at ${SERVER_URL} (agent service running & will auto-connect once available)."
+  echo "  👉 Start local server ('cybervps server start') or configure your hub ('cybervps config set server_url <URL> --token <TOKEN>')."
+  BACKEND_STATUS="Waiting for Control Plane ⚠️"
 elif [ "$IS_RUNNING" -eq 1 ]; then
   echo "  ℹ️  Agent background service is ACTIVE (PID: ${AGENT_PID:-running}). Initial heartbeat sync in progress."
   echo "  👉 Inspect live logs with: cybervps logs"
