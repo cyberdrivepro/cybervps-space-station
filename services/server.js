@@ -3318,18 +3318,21 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (!db.machines.has(machineId)) {
+    const canonicalPollId = (db.machineAliases && db.machineAliases.get(machineId)) || machineId;
+    if (!db.machines.has(canonicalPollId)) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Machine not found' }));
       return;
     }
 
     // Touch last_seen on successful poll
-    const m = db.machines.get(machineId);
+    const m = db.machines.get(canonicalPollId);
     if (m) m.last_seen = new Date().toISOString();
 
-    const cmds = db.pendingCommands.get(machineId) || [];
-    db.pendingCommands.set(machineId, []);
+    const cmds = db.pendingCommands.get(canonicalPollId) || db.pendingCommands.get(machineId) || [];
+    db.pendingCommands.delete(canonicalPollId);
+    db.pendingCommands.delete(machineId);
+    db.pendingCommands.set(canonicalPollId, []);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ commands: cmds }));
     return;
@@ -11756,7 +11759,17 @@ function handleAgentMessage(ws, msg) {
           }
         }
       }
-      return { success: true, machine_id: canonical.id, virtual_ip: virtualIp };
+      return {
+        success: true,
+        result: {
+          machine_id: canonical.id,
+          original_machine_id: machine_id,
+          virtual_ip: virtualIp,
+          node_token: nodeToken || token,
+          revocation_code: canonical.revocation_code,
+          status: 'online'
+        }
+      };
     }
 
     // Auto-allocate Virtual IP for Mode B
