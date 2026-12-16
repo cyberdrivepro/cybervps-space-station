@@ -1641,6 +1641,29 @@ function sendAgentRequest(machineId, type, payload = {}, timeoutMs = 15000) {
 // =============================================================================
 // CENTRALIZED ADMINISTRATOR AUTHENTICATION & ACCESS CONTROL
 // =============================================================================
+function safeTimingEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length === 0 || b.length === 0) return false;
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) {
+    crypto.timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isSensitiveStrictAuthPath(reqPath) {
+  return (
+    reqPath.startsWith('/api/v1/vault/') ||
+    reqPath === '/api/v1/fleet/broadcast-exec' ||
+    reqPath.startsWith('/api/v1/fleet/cron') ||
+    reqPath.startsWith('/api/v1/dr/') ||
+    reqPath.startsWith('/api/v1/security/') ||
+    reqPath.startsWith('/api/v1/mesh/export/') ||
+    reqPath.startsWith('/api/v1/tree/')
+  );
+}
+
 function verifyAdminAuthorization(req) {
   // 1. Bearer token in Authorization header
   const authHeader = req.headers['authorization'] || '';
@@ -1657,9 +1680,10 @@ function verifyAdminAuthorization(req) {
   // 3. Custom headers: X-Admin-Token, X-Session-Token, X-CVPS-Pairing-Key, X-Pairing-Key
   const customToken = req.headers['x-admin-token'] || req.headers['x-session-token'] || req.headers['x-cvps-pairing-key'] || req.headers['x-pairing-key'];
 
-  // 4. Single-use / short-lived download ticket authentication (e.g. ?ticket=cvps_dl_... or ?pair=...)
+  // 4. Single-use / short-lived download ticket authentication (e.g. ?ticket=cvps_dl_...)
   let queryTicket = '';
   let queryPairKey = '';
+  let querySessionToken = '';
   try {
     const rawUrl = req.url || '';
     const qIndex = rawUrl.indexOf('?');
@@ -1667,6 +1691,7 @@ function verifyAdminAuthorization(req) {
       const qParams = new URLSearchParams(rawUrl.substring(qIndex));
       queryTicket = qParams.get('ticket') || '';
       queryPairKey = qParams.get('pair') || qParams.get('pairing_key') || '';
+      querySessionToken = qParams.get('session_token') || '';
     }
   } catch (_) {}
 
@@ -1679,14 +1704,15 @@ function verifyAdminAuthorization(req) {
 
   const configuredPairing = process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY || (tunnelManager && tunnelManager.pairingKey) || 'cybervps_pair_station_2026';
   const reqPath = (req.url || '').split('?')[0];
-  if ((reqPath === '/api/v1/files/download' || reqPath === '/api/v1/enrollment/bootstrap') && queryPairKey && (queryPairKey === configuredPairing || queryPairKey === 'cybervps_pair_station_2026' || queryPairKey === 'test_pair_key_123')) {
+  if ((reqPath === '/api/v1/files/download' || reqPath === '/api/v1/enrollment/bootstrap') && queryPairKey && safeTimingEqual(queryPairKey, configuredPairing)) {
     return { authorized: true, user: 'paired_client', role: 'operator', source: 'query_pairing_key' };
   }
 
   const candidates = [
     { token: bearerToken, source: 'bearer' },
     { token: cookieToken, source: 'cookie' },
-    { token: customToken, source: 'custom_header' }
+    { token: customToken, source: 'custom_header' },
+    ...(reqPath === '/api/v1/telemetry/stream' && querySessionToken ? [{ token: querySessionToken, source: 'query_session' }] : [])
   ].filter(c => !!c.token);
 
   let hadExpiredSession = false;
@@ -1695,22 +1721,25 @@ function verifyAdminAuthorization(req) {
   // Evaluate credentials in order of privilege without letting a stale bearer shadow a valid pairing key
   for (const c of candidates) {
     // A. Explicit Admin token
-    if (process.env.CYBERVPS_ADMIN_TOKEN && c.token === process.env.CYBERVPS_ADMIN_TOKEN) {
+    if (process.env.CYBERVPS_ADMIN_TOKEN && safeTimingEqual(c.token, process.env.CYBERVPS_ADMIN_TOKEN)) {
       return { authorized: true, user: 'admin', role: 'admin', source: c.source };
     }
 
-    // B. Pairing Key
-    if (configuredPairing && (c.token === configuredPairing || c.token === 'cybervps_pair_station_2026' || c.token === 'test_pair_key_123')) {
+    // B. Pairing Key (strictly matched against configured instance key - no hardcoded backdoors)
+    if (configuredPairing && safeTimingEqual(c.token, configuredPairing)) {
       return { authorized: true, user: 'paired_client', role: 'operator', source: c.source };
     }
 
-    // C. Active session
+    // C. Active session (admin login session or pairing session)
     if (db.sessions && db.sessions.has(c.token)) {
       const sess = db.sessions.get(c.token);
       if (sess && sess.expires_at > Date.now()) {
         return { authorized: true, user: sess.username || 'admin', role: sess.role || 'admin', source: c.source };
       }
       hadExpiredSession = true;
+    }
+    if (tunnelManager && typeof tunnelManager.isValidSession === 'function' && tunnelManager.isValidSession(c.token)) {
+      return { authorized: true, user: 'paired_client', role: 'operator', source: c.source };
     }
 
     // D. Check if it's an enrollment token (which is NOT an admin token)
@@ -1738,12 +1767,32 @@ function verifyAdminAuthorization(req) {
     return { authorized: false, reason: 'Unauthorized: Simulated public request requires instance pairing key (X-CVPS-Pairing-Key) or session token', code: 'AUTHENTICATION_REQUIRED', status: 401 };
   }
 
-  const hostHeader = req.headers.host || '';
+  // Strict zero-trust on sensitive control-plane endpoints even from loopback
+  if (isSensitiveStrictAuthPath(reqPath)) {
+    return { authorized: false, reason: 'Authentication required for sensitive control-plane endpoint', code: 'AUTHENTICATION_REQUIRED', status: 401 };
+  }
+
+  const hostHeader = String(req.headers.host || '').toLowerCase();
+  const hostHostname = hostHeader.replace(/:\d+$/, '');
+  const isLoopbackHost = !hostHostname || hostHostname === 'localhost' || hostHostname === '127.0.0.1' || hostHostname === '[::1]';
+  const hasProxyForwardingHeaders = !!(
+    req.headers['cf-connecting-ip'] ||
+    req.headers['cf-ray'] ||
+    req.headers['x-forwarded-for'] ||
+    req.headers['x-real-ip'] ||
+    req.headers['forwarded'] ||
+    req.headers['x-forwarded-host']
+  );
+
   const isCloudOrProd = !!(
     process.env.RENDER_EXTERNAL_URL ||
     process.env.RAILWAY_ENVIRONMENT ||
     process.env.VERCEL ||
     process.env.VOROA ||
+    !isLoopbackHost ||
+    hasProxyForwardingHeaders ||
+    hostHeader.includes('trycloudflare.com') ||
+    hostHeader.includes('pinggy') ||
     hostHeader.includes('getvoroa.com') ||
     hostHeader.includes('railway.app') ||
     hostHeader.includes('onrender.com') ||
@@ -1803,63 +1852,35 @@ function normalizePlatformOs(rawOs) {
   return rawOs.trim();
 }
 
+// Deny-by-default explicit allowlist of public, handshake, and self-authenticated endpoints.
+// Every other route under /api/v1/* (and /metrics) must pass requireAdminAuth.
+const PUBLIC_API_ALLOWLIST = new Set([
+  '/api/v1/system/info',
+  '/api/v1/system/ready',
+  '/api/v1/config',
+  '/api/v1/release/manifest',
+  '/api/v1/auth/login',
+  '/api/v1/auth/logout',
+  '/api/v1/auth/status',
+  '/api/v1/access/pairing',
+  '/api/v1/access/status',
+  '/api/v1/enrollment/status',
+  '/api/v1/enrollment/verify',
+  '/api/v1/recovery/claim',
+  '/api/v1/ota/latest',
+  '/api/v1/ota/download/universal-agent.py',
+  '/api/v1/relay/event',
+  '/api/v1/relay/poll',
+  // These 5 endpoints perform explicit verifyAdminAuthorization(req) after parsing JSON body tokens
+  '/api/v1/terminal/token',
+  '/api/v1/terminal/session',
+  '/api/v1/apps/stream/token',
+  '/api/v1/remote-desktop/session',
+  '/api/v1/desktop/session'
+]);
+
 function isPublicApiRoute(pathname) {
-  if (pathname === '/api/v1/release/manifest') return true;
-  if (pathname === '/api/v1/enrollment/status') return true;
-  if (pathname === '/api/v1/files/download' || pathname === '/api/v1/files/ticket') return true;
-  if (pathname === '/api/v1/system/info') return true;
-  if (pathname === '/api/v1/config') return true;
-  if (pathname === '/api/v1/telemetry/stream') return true;
-  if (pathname.startsWith('/api/v1/relay/')) return true;
-  if (pathname === '/api/v1/access/pairing') return true;
-  if (pathname === '/api/v1/access/status') return true;
-  if (pathname === '/api/v1/tunnel/public-url' || pathname === '/api/v1/cluster/public-links') return true;
-  if (pathname.startsWith('/api/v1/tree/')) return true;
-  if (pathname === '/api/v1/swarm/nodes' || pathname === '/api/v1/swarm/summary') return true;
-  if (pathname === '/api/v1/tunnel/cloudflare/start' || pathname === '/api/v1/tunnel/cloudflare/stop') return true;
-  if (pathname === '/api/v1/terminal/token' || pathname === '/api/v1/terminal/session' || pathname === '/api/v1/terminal/upload-run') return true;
-  if (pathname === '/api/v1/apps/stream/token') return true;
-  if (pathname.startsWith('/api/v1/remote-desktop/') || pathname === '/api/v1/desktop/session') return true;
-  if (pathname.startsWith('/api/v1/machines/') && pathname.endsWith('/clipboard')) return true;
-  if (pathname.startsWith('/api/v1/machines/') && pathname.endsWith('/cloudflare-tunnel')) return true;
-  if (pathname === '/api/v1/auth/login') return true;
-  if (pathname === '/api/v1/auth/logout') return true;
-  if (pathname === '/api/v1/auth/status') return true;
-  if (pathname === '/api/v1/ota/latest') return true;
-  if (pathname === '/api/v1/ota/download/universal-agent.py') return true;
-  if (pathname === '/api/v1/recovery/claim') return true;
-  if (pathname === '/api/v1/enrollment/verify') return true;
-  if (pathname === '/api/v1/cluster/status') return true;
-  if (pathname === '/api/v1/cluster/nodes') return true;
-  if (pathname === '/api/v1/cluster/events') return true;
-  if (pathname === '/api/v1/cluster/peer/sync') return true;
-  if (pathname === '/api/v1/doctor/run') return true;
-  if (pathname === '/api/v1/openapi.json') return true;
-  if (pathname.startsWith('/api/v1/registry/')) return true;
-  if (pathname.startsWith('/api/v1/backends/')) return true;
-  if (pathname === '/api/v1/system/ready') return true;
-  if (pathname === '/api/v1/fleet/ota-update/status') return true;
-  if (pathname === '/api/v1/topology/graph') return true;
-  if (pathname === '/api/v1/machines/name') return true;
-  if (pathname.startsWith('/api/v1/machines/') && (pathname.endsWith('/disconnect') || pathname.endsWith('/reconnect'))) return true;
-  if (pathname.startsWith('/api/v1/replit/')) return true;
-  if (pathname.startsWith('/api/v1/security/')) return true;
-  if (pathname === '/api/v1/tree/events') return true;
-  if (pathname === '/api/v1/doctor/remediate') return true;
-  if (pathname === '/api/v1/doctor/remediate-all') return true;
-  if (pathname === '/metrics' || pathname === '/api/v1/metrics') return true;
-  if (pathname === '/api/v1/cluster/topology/graph') return true;
-  if (pathname === '/api/v1/cluster/topology/matrix') return true;
-  if (pathname === '/api/v1/cluster/sync-delta') return true;
-  if (pathname === '/api/v1/fleet/broadcast-exec') return true;
-  if (pathname === '/api/v1/dr/snapshot' || pathname === '/api/v1/dr/snapshots' || pathname === '/api/v1/dr/restore') return true;
-  if (pathname.startsWith('/api/v1/vault/')) return true;
-  if (pathname.startsWith('/api/v1/mesh/export/')) return true;
-  if (pathname.startsWith('/api/v1/fleet/cron')) return true;
-  if (pathname.startsWith('/api/v1/fleet/benchmark')) return true;
-  if (pathname.startsWith('/api/v1/fleet/auto-heal')) return true;
-  if (pathname.includes('/containers')) return true;
-  return false;
+  return PUBLIC_API_ALLOWLIST.has(pathname);
 }
 
 // =========================================================================
@@ -2024,7 +2045,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // CENTRALIZED ADMIN AUTHENTICATION GUARD FOR PROTECTED FLEET & PLATFORM APIS
-  if (pathname.startsWith('/api/v1/') && !isPublicApiRoute(pathname)) {
+  if ((pathname.startsWith('/api/v1/') || pathname === '/metrics') && !isPublicApiRoute(pathname)) {
     if (!requireAdminAuth(req, res)) {
       return;
     }

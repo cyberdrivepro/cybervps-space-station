@@ -16,13 +16,17 @@ process.env.PORT = PORT;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_TUNNEL = 'false';
 process.env.ENROLLMENT_TOKEN = 'test_enroll_token_999';
+process.env.PAIRING_KEY = 'test_tree_pair_key_123';
 
 function httpRequest(url, options = {}) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
     const req = http.request(parsed, {
       method: options.method || 'GET',
-      headers: options.headers || {}
+      headers: {
+        'X-CVPS-Pairing-Key': process.env.PAIRING_KEY,
+        ...(options.headers || {})
+      }
     }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);

@@ -16,11 +16,15 @@ const http = require('http');
 const assert = require('assert');
 
 const SERVER_URL = process.env.SERVER_URL || 'http://127.0.0.1:8080';
+const PAIRING_KEY = process.env.PAIRING_KEY || 'cybervps_pair_station_2026';
 
 async function request(url, options = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
-    const headers = { ...(options.headers || {}) };
+    const headers = {
+      'X-CVPS-Pairing-Key': PAIRING_KEY,
+      ...(options.headers || {})
+    };
     if (!headers['Connection']) headers['Connection'] = 'close';
     if (options.body && !headers['Content-Length']) {
       headers['Content-Length'] = Buffer.byteLength(options.body);

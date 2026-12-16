@@ -14506,8 +14506,11 @@
       }
       try {
         const base = getActiveBaseUrl();
-        const streamUrl = `${base}/api/v1/telemetry/stream`;
-        const es = new EventSource(streamUrl);
+        const savedAdminToken = (typeof appState !== 'undefined' && appState.adminAuth?.token) || localStorage.getItem('cvps_admin_token');
+        const streamUrl = savedAdminToken
+          ? `${base}/api/v1/telemetry/stream?session_token=${encodeURIComponent(savedAdminToken)}`
+          : `${base}/api/v1/telemetry/stream`;
+        const es = new EventSource(streamUrl, { withCredentials: true });
         appState.telemetrySource = es;
 
         es.onmessage = (e) => {

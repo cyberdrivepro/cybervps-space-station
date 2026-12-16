@@ -2112,7 +2112,7 @@ async function runTests() {
   console.log('\n[TEST 58] Testing Space Station Ultra Upgrades (Gzip, Security Headers, Tree Events, Terminal Buffer, Checksums & 20-Point Doctor)...');
   const ultraTest = execSync(`node "${require('path').join(__dirname, 'test-ultra-upgrades.js')}"`, {
     encoding: 'utf-8',
-    env: { ...process.env, SERVER_URL }
+    env: { ...process.env, SERVER_URL, PAIRING_KEY: 'test_pair_key_123' }
   });
   assert(ultraTest.includes('ALL ULTRA UPGRADES VERIFIED AND PASSING 100%'), 'Ultra upgrades must pass');
   console.log('  ✅ Transparent Gzip Compression, Security Headers, Tree Events, Terminal Replay, File Checksum Engine & 20-Point Doctor verified.');
@@ -2121,7 +2121,7 @@ async function runTests() {
   console.log('\n[TEST 59] Testing Space Station Mega Upgrades (Prometheus Metrics, Fleet Broadcast, Vector Clock Delta, DR Snapshot/Restore, AES Vault & 24-Point Doctor)...');
   const megaTest = execSync(`node "${require('path').join(__dirname, 'test-mega-upgrades.js')}"`, {
     encoding: 'utf-8',
-    env: { ...process.env, SERVER_URL }
+    env: { ...process.env, SERVER_URL, PAIRING_KEY: 'test_pair_key_123' }
   });
   assert(megaTest.includes('ALL MEGA UPGRADES (TEST 59) VERIFIED AND PASSING 100%'), 'Mega upgrades must pass');
   console.log('  ✅ Prometheus /metrics, Fleet Broadcast Exec, Vector Clock Sync, Hot DR Snapshot/Restore, AES-256 Vault & 24-Point Doctor verified.');
@@ -2130,10 +2130,18 @@ async function runTests() {
   console.log('\n[TEST 60] Testing Space Station Mega Upgrades V2 (Dynamic Topology Matrix, TOTP 2FA, Merkle Hashes, Blackout Protocol, Fleet Auto-Healing, WireGuard Profiles, Fleet Cron, Speedtest, Containers & 26-Point Doctor)...');
   const megaV2Test = execSync(`node "${require('path').join(__dirname, 'test-mega-upgrades-v2.js')}"`, {
     encoding: 'utf-8',
-    env: { ...process.env, SERVER_URL }
+    env: { ...process.env, SERVER_URL, PAIRING_KEY: 'test_pair_key_123' }
   });
   assert(megaV2Test.includes('ALL MEGA UPGRADES V2 (TEST 60) VERIFIED AND PASSING 100%'), 'Mega upgrades V2 must pass');
   console.log('  ✅ Dynamic Topology Matrix, TOTP 2FA, Merkle Hashes, Blackout Protocol, Fleet Auto-Healing, WireGuard Profiles, Fleet Cron, Speedtest, Containers & 26-Point Doctor verified.');
+
+  // [TEST 61] Testing Phase-0 Deny-by-Default Fail-Closed Auth & Proxy Bypass Defense...
+  console.log('\n[TEST 61] Testing Phase-0 Deny-by-Default Auth Guard & 401 Regression Matrix...');
+  const authFailClosedOut = execSync(`node "${require('path').join(__dirname, 'test-auth-fail-closed.js')}"`, {
+    encoding: 'utf-8'
+  });
+  assert(authFailClosedOut.includes('ALL PHASE-0 FAIL-CLOSED AUTH REGRESSION TESTS PASSED'), 'Fail-closed auth regression tests must pass');
+  console.log('  ✅ Phase-0 Fail-Closed Auth Guard & 401 Regression Matrix verified.');
 
   // Clean up
   winBridge.stop();

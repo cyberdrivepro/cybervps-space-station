@@ -40,6 +40,7 @@ class TunnelManager {
     this.lastError = null;
     this.onUrlChange = options.onUrlChange || null;
     this._watchdogTimer = null;
+    this.sessionTokens = new Set();
   }
 
   startWatchdog() {

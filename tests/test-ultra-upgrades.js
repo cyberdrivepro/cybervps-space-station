@@ -17,11 +17,15 @@ const path = require('path');
 const crypto = require('crypto');
 
 const SERVER_URL = process.env.SERVER_URL || 'http://127.0.0.1:8080';
+const PAIRING_KEY = process.env.PAIRING_KEY || 'cybervps_pair_station_2026';
 
 function request(urlStr, options = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(urlStr);
-    const headers = options.headers || {};
+    const headers = {
+      'X-CVPS-Pairing-Key': PAIRING_KEY,
+      ...(options.headers || {})
+    };
     const reqOptions = {
       method: options.method || 'GET',
       agent: false,
