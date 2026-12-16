@@ -1980,10 +1980,22 @@ class CyberVPSAgent:
                 os.environ.get("CVPS_PAIRING_KEY")
                 or os.environ.get("PAIRING_KEY")
                 or os.environ.get("BOOTSTRAP_SECRET")
-                or "cybervps_pair_station_2026"
             )
             if not pairing_secret:
-                print("[!] Token self-heal failed: No pairing secret or bootstrap credential available.")
+                for p_file in [
+                    os.environ.get("CYBERVPS_PAIRING_KEY_FILE"),
+                    os.path.join(os.path.expanduser("~"), ".cybervps", ".pairing.key"),
+                ]:
+                    if p_file and os.path.exists(p_file):
+                        try:
+                            with open(p_file, "r", encoding="utf-8") as pf:
+                                pairing_secret = pf.read().strip()
+                            if pairing_secret:
+                                break
+                        except Exception:
+                            pass
+            if not pairing_secret:
+                print("[!] Token self-heal failed: No pairing secret or 0600 key file available.")
                 return False
 
             mid = self.machine_id or "node"
@@ -5952,7 +5964,6 @@ class CyberVPSAgent:
                     "public_url": discovered_url,
                     "provider": "cloudflare",
                     "port": port,
-                    "pairing_key": "cybervps_pair_station_2026",
                     "updated_at": _iso_now()
                 }
                 candidates = [
@@ -11901,7 +11912,16 @@ def handle_cli_subcommands(args):
 
         # 3. Fleet Enrollment Verification
         try:
-            req = urllib.request.Request(f"{server_url.rstrip('/')}/api/v1/machines", headers={"User-Agent": "CyberVPS-Doctor/1.0"})
+            doc_headers = {"User-Agent": "CyberVPS-Doctor/1.0"}
+            pk = os.environ.get("CVPS_PAIRING_KEY") or os.environ.get("PAIRING_KEY")
+            if not pk:
+                kf = os.path.join(os.path.expanduser("~"), ".cybervps", ".pairing.key")
+                if os.path.exists(kf):
+                    with open(kf, "r", encoding="utf-8") as kfh:
+                        pk = kfh.read().strip()
+            if pk:
+                doc_headers["X-CVPS-Pairing-Key"] = pk
+            req = urllib.request.Request(f"{server_url.rstrip('/')}/api/v1/machines", headers=doc_headers)
             with urllib.request.urlopen(req, timeout=5) as resp:
                 m_data = json.loads(resp.read().decode("utf-8"))
                 machines = m_data.get("data") if isinstance(m_data, dict) else (m_data if isinstance(m_data, list) else [])

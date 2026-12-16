@@ -200,15 +200,15 @@ async function runMegaUpgradesV2Tests() {
   assert.strictEqual(contAct.success, true);
   console.log('  ✅ Fleet Container & Docker Micro-Dashboard verified!');
 
-  // TEST 10: 26-Point System Doctor & Remediate All
-  console.log('\n[*] Test 10: Testing 26-Point System Doctor & Remediate All...');
+  // TEST 10: 25-Point System Doctor & Remediate All
+  console.log('\n[*] Test 10: Testing 25-Point System Doctor & Remediate All...');
   const remRes = await request(`${SERVER_URL}/api/v1/doctor/remediate-all`, { method: 'POST' });
   assert.strictEqual(remRes.statusCode, 200);
   const remData = JSON.parse(remRes.body);
   assert.strictEqual(remData.success, true);
-  assert.strictEqual(remData.total_checks, 26, `Must run exactly 26 checks, got ${remData.total_checks}`);
+  assert.strictEqual(remData.total_checks, 25, `Must run exactly 25 checks, got ${remData.total_checks}`);
   assert.ok(remData.health_score >= 90, `Health score must be >= 90, got ${remData.health_score}`);
-  console.log(`  ✅ 26-Point System Doctor Remediate All verified! Health Score: ${remData.health_score}/100 across 26 checks!`);
+  console.log(`  ✅ 25-Point System Doctor Remediate All verified! Health Score: ${remData.health_score}/100 across 25 checks!`);
 
   console.log('\n================================================================');
   console.log('🎉 ALL MEGA UPGRADES V2 (TEST 60) VERIFIED AND PASSING 100%!');

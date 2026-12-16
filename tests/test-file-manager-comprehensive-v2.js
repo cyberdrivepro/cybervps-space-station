@@ -25,12 +25,16 @@ const ENROLL_TOKEN = 'test_enroll_token_fm2_999';
 function request(url, options = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
+    const headers = {
+      ...(options.skipDefaultAuth ? {} : { 'X-CVPS-Pairing-Key': PAIRING_KEY }),
+      ...(options.headers || {})
+    };
     const req = http.request({
       hostname: u.hostname,
       port: u.port,
       path: u.pathname + u.search,
       method: options.method || 'GET',
-      headers: options.headers || {}
+      headers
     }, (res) => {
       let body = '';
       res.on('data', chunk => { body += chunk; });

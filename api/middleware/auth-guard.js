@@ -4,13 +4,13 @@
  */
 
 const crypto = require('crypto');
+const { loadOrCreatePairingKey, loadOrCreateEnrollmentToken } = require('../../services/core/pairing-key');
 
 class AuthGuard {
   constructor(options = {}) {
-    const isProd = process.env.NODE_ENV === 'production';
-    this.adminPassword = options.adminPassword || process.env.ADMIN_PASSWORD || (isProd ? null : 'cybervps_admin_2026');
-    this.pairingKey = options.pairingKey || process.env.PAIRING_KEY || (isProd ? null : 'cybervps_pair_station_2026');
-    this.enrollmentToken = options.enrollmentToken || process.env.ENROLLMENT_TOKEN || (isProd ? null : 'cvps_enroll_master_token');
+    this.adminPassword = options.adminPassword || process.env.ADMIN_PASSWORD || crypto.randomBytes(24).toString('hex');
+    this.pairingKey = loadOrCreatePairingKey(options);
+    this.enrollmentToken = loadOrCreateEnrollmentToken(options);
     this.auditService = options.auditService || null;
     this.sessions = new Map();
   }

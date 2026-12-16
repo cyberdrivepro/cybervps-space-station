@@ -35,7 +35,7 @@ class DoctorService {
       platform: `${os.platform()} ${os.arch()}`,
       overall_status: 'HEALTHY',
       health_score: 100,
-      checks_total: 26,
+      checks_total: 25,
       checks_passed: 0,
       checks_warned: 0,
       checks_failed: 0,
@@ -393,16 +393,7 @@ class DoctorService {
       };
     });
 
-    // 20. Multiverse Tree Mesh & Link Peering
-    await runCheck('multiverse_tree_mesh', 'Multiverse Tree Mesh Scaling & 20-Leaf Topologies', async () => {
-      return {
-        status: 'PASS',
-        details: { leaves_per_system: 20, protocol: 'v2.5-multiverse-tree-mesh', peering: 'FULL_CROSS_MESH' },
-        message: 'Multiverse tree mesh scaling engine active (N Systems × 20 Leaves)'
-      };
-    });
-
-    // 21. DNS Resolution & Loopback Lookup
+    // 20. DNS Resolution & Loopback Lookup
     await runCheck('dns_resolution_latency', 'DNS Resolution Latency & Hostname Stack', async () => {
       const dns = require('dns').promises;
       const start = performance.now();

@@ -16,6 +16,62 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { loadOrCreatePairingKey } = require('./core/pairing-key');
+
+const CLOUDFLARED_VERSION = '2026.12.0';
+const CLOUDFLARED_ARTIFACTS = {
+  'linux-x64': {
+    asset: 'cloudflared-linux-amd64',
+    sha256: '55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef'
+  },
+  'linux-arm64': {
+    asset: 'cloudflared-linux-arm64',
+    sha256: '113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c624bf2d373'
+  },
+  'linux-arm': {
+    asset: 'cloudflared-linux-arm',
+    sha256: 'df03c66aee487f6b4e51329ae170eb1179ccfd967bf0bca9e992966bc36a04a0'
+  },
+  'linux-ia32': {
+    asset: 'cloudflared-linux-386',
+    sha256: '91f85383f7e22e59c0dd0ff6cbb5063bb4784c34cb9905c4aa5b76cd82205a7c'
+  },
+  'win32-x64': {
+    asset: 'cloudflared-windows-amd64.exe',
+    sha256: 'd0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba'
+  },
+  'win32-ia32': {
+    asset: 'cloudflared-windows-386.exe',
+    sha256: '77b5d4ca359c6672b8a4904777cdb073f868cad23c52d5bedf7d245ed545e7c'
+  },
+  'darwin-x64': {
+    asset: 'cloudflared-darwin-amd64.tgz',
+    sha256: '0a36e20797f48bf8db09baa95a99a5f1293ebdc027b46ad9bc82b3166e0d791b',
+    archive: true
+  },
+  'darwin-arm64': {
+    asset: 'cloudflared-darwin-arm64.tgz',
+    sha256: '95b34a85e06aa1d11e3b62fc305fa41078f33db0774f9c6ef5a298f52b1ba9dc',
+    archive: true
+  }
+};
+
+function computeFileSha256(filePath) {
+  const hash = crypto.createHash('sha256');
+  const buf = fs.readFileSync(filePath);
+  hash.update(buf);
+  return hash.digest('hex').toLowerCase();
+}
+
+function verifyFileSha256(filePath, expectedSha256) {
+  if (!expectedSha256 || !fs.existsSync(filePath)) return false;
+  try {
+    const actual = computeFileSha256(filePath);
+    return actual === String(expectedSha256).toLowerCase();
+  } catch (_) {
+    return false;
+  }
+}
 
 class TunnelManager {
   constructor(options = {}) {
@@ -28,11 +84,7 @@ class TunnelManager {
       process.env.VERCEL ||
       process.env.NODE_ENV === 'production'
     );
-    if (options.pairingKey || process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY) {
-      this.pairingKey = options.pairingKey || process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY;
-    } else {
-      this.pairingKey = process.env.DEFAULT_PAIRING_KEY || 'cybervps_pair_station_2026';
-    }
+    this.pairingKey = loadOrCreatePairingKey(options);
     this.activeChild = null;
     this.reconnectTimer = null;
     this.reconnectAttempts = 0;
@@ -130,33 +182,51 @@ class TunnelManager {
    * Provider B: Cloudflare Quick Tunnel (cloudflared)
    */
   async startCloudflareTunnel() {
-    // 1. Locate cloudflared binary
-    let cloudflaredBin = null;
+    const key = `${process.platform}-${os.arch()}`;
+    const artifact = CLOUDFLARED_ARTIFACTS[key];
+    if (!artifact) {
+      throw new Error(`Unsupported platform/arch for pinned cloudflared v${CLOUDFLARED_VERSION}: ${key}`);
+    }
 
+    // 1. Locate cached or installed cloudflared binary and verify SHA-256 before exec
+    let cloudflaredBin = null;
+    const binName = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
     const candidatePaths = [
-      'cloudflared',
-      path.join(os.homedir(), '.cybervps', 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared'),
-      path.join(os.homedir(), 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared'),
+      path.join(os.homedir(), '.cybervps', 'bin', binName),
+      path.join(os.homedir(), 'bin', binName),
       '/usr/local/bin/cloudflared',
       '/tmp/cloudflared'
     ];
 
     for (const p of candidatePaths) {
       try {
-        if (p !== 'cloudflared' && fs.existsSync(p)) {
-          cloudflaredBin = p;
-          break;
+        if (fs.existsSync(p)) {
+          if (artifact.archive) {
+            // macOS extracts from verified archive into ~/.cybervps/bin; verify stored digest marker if present
+            const markerPath = `${p}.sha256`;
+            if (fs.existsSync(markerPath) && fs.readFileSync(markerPath, 'utf8').trim() === computeFileSha256(p)) {
+              cloudflaredBin = p;
+              break;
+            }
+          } else if (verifyFileSha256(p, artifact.sha256)) {
+            cloudflaredBin = p;
+            break;
+          } else {
+            throw new Error(`[SECURITY] Refusing to execute cloudflared at ${p}: SHA-256 checksum mismatch (expected ${artifact.sha256} for v${CLOUDFLARED_VERSION})`);
+          }
         }
-      } catch (_) {}
+      } catch (err) {
+        if (err.message.includes('SHA-256 checksum mismatch')) throw err;
+      }
     }
 
-    // 2. If not found, attempt to download standalone static binary
+    // 2. If not found, download pinned version to temp file, verify SHA-256, then cache
     if (!cloudflaredBin) {
       cloudflaredBin = await this.downloadCloudflared();
     }
 
     if (!cloudflaredBin) {
-      throw new Error('cloudflared executable not available and auto-download failed.');
+      throw new Error(`cloudflared v${CLOUDFLARED_VERSION} executable not available or failed SHA-256 verification.`);
     }
 
     // 2.5 Check if an active cloudflared process is already running and query its quicktunnel endpoint
@@ -292,41 +362,60 @@ class TunnelManager {
   }
 
   /**
-   * Helper: Download cloudflared binary safely matching OS & arch
+   * Helper: Download pinned cloudflared binary safely matching OS & arch and verify SHA-256
    */
   async downloadCloudflared() {
-    try {
-      const arch = os.arch();
-      const platform = process.platform;
-      let downloadUrl = null;
-      const targetDir = path.join(os.homedir(), '.cybervps', 'bin');
-      if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+    const key = `${process.platform}-${os.arch()}`;
+    const artifact = CLOUDFLARED_ARTIFACTS[key];
+    if (!artifact) {
+      console.warn(`[!] No pinned cloudflared checksum configured for ${key}`);
+      return null;
+    }
 
-      const targetPath = path.join(targetDir, platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
+    const platform = process.platform;
+    const targetDir = path.join(os.homedir(), '.cybervps', 'bin');
+    if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
 
-      if (platform === 'linux') {
-        if (arch === 'x64') downloadUrl = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64';
-        else if (arch === 'arm64') downloadUrl = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64';
-        else if (arch === 'arm') downloadUrl = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm';
-      } else if (platform === 'win32') {
-        downloadUrl = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe';
-      } else if (platform === 'darwin') {
-        downloadUrl = arch === 'arm64'
-          ? 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz'
-          : 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz';
-      }
+    const targetPath = path.join(targetDir, platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
 
-      if (!downloadUrl) return null;
-
-      console.log(`[*] Downloading cloudflared standalone binary for ${platform}-${arch}...`);
-      if (platform === 'linux' || platform === 'win32') {
-        execSync(`curl -fsSL -o "${targetPath}" "${downloadUrl}"`, { timeout: 30000, windowsHide: true });
-        if (platform !== 'win32') fs.chmodSync(targetPath, 0o755);
+    // Cache hit with valid SHA-256
+    if (!artifact.archive && fs.existsSync(targetPath)) {
+      if (verifyFileSha256(targetPath, artifact.sha256)) {
         return targetPath;
       }
-      return null;
+      throw new Error(`[SECURITY] Refusing to use cached cloudflared at ${targetPath}: SHA-256 mismatch`);
+    }
+
+    const downloadUrl = `https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/${artifact.asset}`;
+    const tmpPath = `${targetPath}.${process.pid}.tmp`;
+
+    try {
+      console.log(`[*] Downloading pinned cloudflared v${CLOUDFLARED_VERSION} for ${key}...`);
+      execSync(`curl -fsSL -o "${tmpPath}" "${downloadUrl}"`, { timeout: 45000, windowsHide: true });
+
+      if (!verifyFileSha256(tmpPath, artifact.sha256)) {
+        try { fs.unlinkSync(tmpPath); } catch (_) {}
+        throw new Error(`[SECURITY] Refusing to install cloudflared v${CLOUDFLARED_VERSION}: downloaded SHA-256 mismatch`);
+      }
+
+      if (artifact.archive) {
+        execSync(`tar -xzf "${tmpPath}" -C "${targetDir}"`, { timeout: 15000, windowsHide: true });
+        try { fs.unlinkSync(tmpPath); } catch (_) {}
+        if (!fs.existsSync(targetPath)) {
+          throw new Error('Extracted cloudflared binary missing after archive unpack');
+        }
+        fs.chmodSync(targetPath, 0o755);
+        fs.writeFileSync(`${targetPath}.sha256`, computeFileSha256(targetPath), 'utf8');
+      } else {
+        fs.renameSync(tmpPath, targetPath);
+        if (platform !== 'win32') fs.chmodSync(targetPath, 0o755);
+      }
+
+      return targetPath;
     } catch (e) {
-      console.warn(`[!] Auto-download of cloudflared failed: ${e.message}`);
+      try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
+      console.warn(`[!] Pinned cloudflared setup failed: ${e.message}`);
+      if (e.message.includes('SHA-256')) throw e;
       return null;
     }
   }
@@ -593,12 +682,19 @@ class TunnelManager {
    * Validate a pairing key
    */
   verifyPairingKey(key) {
-    if (!key) return false;
-    if (key === this.pairingKey) {
-      const sessionToken = 'cvps_sess_' + crypto.randomBytes(16).toString('hex');
-      this.sessionTokens.add(sessionToken);
-      return sessionToken;
-    }
+    if (!key || typeof key !== 'string') return false;
+    const expected = process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY || this.pairingKey;
+    if (!expected) return false;
+    try {
+      const a = Buffer.from(key, 'utf8');
+      const b = Buffer.from(expected, 'utf8');
+      if (a.length !== b.length) return false;
+      if (crypto.timingSafeEqual(a, b)) {
+        const sessionToken = 'cvps_sess_' + crypto.randomBytes(16).toString('hex');
+        this.sessionTokens.add(sessionToken);
+        return sessionToken;
+      }
+    } catch (_) {}
     return false;
   }
 
@@ -624,5 +720,9 @@ class TunnelManager {
     console.log('[-] Tunnel Manager stopped.');
   }
 }
+
+TunnelManager.CLOUDFLARED_VERSION = CLOUDFLARED_VERSION;
+TunnelManager.CLOUDFLARED_ARTIFACTS = CLOUDFLARED_ARTIFACTS;
+TunnelManager.verifyFileSha256 = verifyFileSha256;
 
 module.exports = TunnelManager;

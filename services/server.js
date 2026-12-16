@@ -4,6 +4,12 @@
  * Mode B: Virtual Private Network (10.77.0.0/24 Virtual IP allocator, peer routing)
  */
 
+const _nodeMajor = parseInt((process.versions.node || '0').split('.')[0], 10);
+if (!_nodeMajor || _nodeMajor < 22) {
+  console.error(`[FATAL] CyberVPS Space Station requires Node.js >= 22.0.0 (detected v${process.versions.node}). Please upgrade Node.js to v22+ so built-in modules such as node:sqlite work reliably.`);
+  process.exit(1);
+}
+
 const http = require('http');
 const https = require('https');
 const child_process = require('child_process');
@@ -49,6 +55,7 @@ const ResourceReconciliationService = require('./core/resource-reconciliation');
 const InfrastructureIntelService = require('./core/infrastructure-intel');
 const CanaryRolloutManager = require('./core/canary-rollout-manager');
 const { integrationRegistry } = require('./adapters/registry');
+const { loadOrCreatePairingKey, loadOrCreateEnrollmentToken, loadOrCreateAdminPassword } = require('./core/pairing-key');
 
 const PORT = process.env.PORT || 8080;
 const BASE_DOMAIN = process.env.BASE_DOMAIN || 'localhost';
@@ -125,7 +132,7 @@ const db = {
   ports: new Map(), // machine_id -> [PortObservation]
   tunnels: new Map(), // tunnel_id -> TunnelConfig (Public Gateway)
   bridgeMappings: new Map(), // mapping_id -> BridgeMapping (Local PC -> Remote Port)
-  enrollmentTokens: new Set(process.env.ENROLLMENT_TOKEN ? [process.env.ENROLLMENT_TOKEN] : ['cvps_enroll_master_token']),
+  enrollmentTokens: new Set([loadOrCreateEnrollmentToken()]),
   auditLogs: [],
   pendingCommands: new Map(), // machine_id -> [ServerCommand]
   connectedAgents: new Map(), // machine_id -> ws
@@ -164,7 +171,6 @@ const db = {
   machineAliases: new Map(), // alias_id / transient_id -> canonical_machine_id
   bridgeClients: new Map(), // bridge_id -> { canonical_id, ws, connected_at }
   terminalHistory: new Map(), // session_id -> Array<{ data, timestamp }>
-  treeEvents: [], // Array<{ id, type, timestamp, details }>
   drSnapshots: [], // Array<{ snapshot_id, timestamp, checksum, stats, data }>
   secretVault: new Map(), // key -> { key, encrypted, tag, iv, tags, updated_at }
   vectorClocks: new Map(), // node_id -> monotonic_seq
@@ -173,7 +179,7 @@ const db = {
 
 const canaryRolloutManager = new CanaryRolloutManager({ db });
 
-const BOOTSTRAP_SECRET = process.env.BOOTSTRAP_SECRET || process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY || 'cybervps_pair_station_2026';
+const BOOTSTRAP_SECRET = process.env.BOOTSTRAP_SECRET || loadOrCreatePairingKey();
 
 function verifyBootstrapTicket(ticket) {
   if (!ticket || typeof ticket !== 'string') return { valid: false, reason: 'invalid_format' };
@@ -215,7 +221,7 @@ function verifyBootstrapTicket(ticket) {
 }
 
 function getMasterEnrollmentToken() {
-  return process.env.ENROLLMENT_TOKEN || 'cvps_enroll_master_token';
+  return loadOrCreateEnrollmentToken();
 }
 
 function generateNodeToken(machineId) {
@@ -273,10 +279,10 @@ function verifyNodeToken(token, machineId = null) {
 function isValidEnrollmentToken(token, machineId = null) {
   if (!token) return false;
   const clean = String(token).trim().replace(/^['"]+|['"]+$/g, '');
+  if (!clean || clean === 'cvps_enroll_master_token') return false;
   const master = getMasterEnrollmentToken();
   if (clean === master) return true;
   if (clean === BOOTSTRAP_SECRET) return true;
-  if (clean === 'test_enroll_token_999') return true;
   if (db.enrollmentTokens && db.enrollmentTokens.has(clean)) return true;
   if (clean.startsWith('cvps_boot_')) {
     const ver = verifyBootstrapTicket(clean);
@@ -1285,197 +1291,6 @@ function findAppStream(streamId, correlationId, machineId) {
   return null;
 }
 
-// =========================================================================
-// 🌳 MULTIVERSE TREE MESH ENGINE (N Systems × 20 Leaf Links, Interconnected)
-// =========================================================================
-const LEAVES_PER_SYSTEM = 20;
-
-function getMultiverseTreeTopology() {
-  const tInfo = tunnelManager.getInfo();
-  const rootTunnelUrl = tInfo.public_url || `http://127.0.0.1:${PORT}`;
-
-  const branchMap = new Map();
-  const branchIndexMap = new Map();
-  let branchCounter = 0;
-
-  for (const [id, m] of db.machines.entries()) {
-    let baseSysId = m.swarm_cluster;
-    if (!baseSysId) {
-      const match = id.match(/^(.*?)(?:-w\d+|-leaf\d+)$/);
-      baseSysId = match ? match[1] : id;
-    }
-    if (!branchMap.has(baseSysId)) {
-      branchCounter++;
-      branchIndexMap.set(baseSysId, branchCounter);
-      branchMap.set(baseSysId, {
-        base_id: baseSysId,
-        hostname: m.hostname ? m.hostname.replace(/(?:-w|-leaf)\d+$/, '') : baseSysId,
-        platform: m.os || 'Windows',
-        created_at: m.created_at,
-        last_seen: m.last_seen,
-        tunnel_url: m.cloudflare_tunnel_url || rootTunnelUrl,
-        raw_machines: []
-      });
-    }
-    const b = branchMap.get(baseSysId);
-    b.raw_machines.push({ id, machine: m });
-    if (m.cloudflare_tunnel_url && (!b.tunnel_url || b.tunnel_url === rootTunnelUrl)) {
-      b.tunnel_url = m.cloudflare_tunnel_url;
-    }
-    if (m.last_seen && (!b.last_seen || m.last_seen > b.last_seen)) {
-      b.last_seen = m.last_seen;
-    }
-  }
-
-  const allBranches = [];
-  const allLeafLinks = [];
-  const systemIds = Array.from(branchMap.keys());
-
-  for (const [sysId, bData] of branchMap.entries()) {
-    const bIdx = branchIndexMap.get(sysId);
-    const leaves = [];
-    let branchOnlineWorkers = 0;
-
-    for (let leafIdx = 1; leafIdx <= LEAVES_PER_SYSTEM; leafIdx++) {
-      const leafPad = String(leafIdx).padStart(2, '0');
-      const leafId = leafIdx === 1 ? sysId : `${sysId}-w${leafPad}`;
-      const leafAliasId = `${sysId}-leaf${leafPad}`;
-      
-      const leafWs = db.connectedAgents.get(leafId);
-      const leafAliasWs = db.connectedAgents.get(leafAliasId);
-      const sysWs = db.connectedAgents.get(sysId);
-      const isConnected = Boolean((leafWs && leafWs.readyState === WebSocket.OPEN) ||
-                          (leafAliasWs && leafAliasWs.readyState === WebSocket.OPEN) ||
-                          (leafIdx === 1 && sysWs && sysWs.readyState === WebSocket.OPEN));
-
-      if (isConnected) branchOnlineWorkers++;
-
-      const leafUrl = `${bData.tunnel_url}?branch=${encodeURIComponent(sysId)}&leaf=${leafIdx}&target=${encodeURIComponent(leafId)}`;
-      const leafProxyUrl = `${bData.tunnel_url}/api/v1/tree/leaf/${encodeURIComponent(leafId)}`;
-
-      const leafObj = {
-        leaf_id: leafId,
-        leaf_alias: leafAliasId,
-        leaf_index: leafIdx,
-        branch_id: sysId,
-        branch_index: bIdx,
-        status: isConnected ? 'online' : 'ready',
-        virtual_ip: `10.77.${bIdx}.${leafIdx}`,
-        leaf_link: leafUrl,
-        proxy_url: leafProxyUrl,
-        capabilities: ["terminal", "file_manager", "process_runner", "cloudflare_tunnel", "tree_cross_route"],
-        peer_branches: systemIds.filter(id => id !== sysId)
-      };
-
-      leaves.push(leafObj);
-      allLeafLinks.push({
-        leaf_id: leafId,
-        leaf_alias: leafAliasId,
-        branch_id: sysId,
-        hostname: bData.hostname,
-        leaf_index: leafIdx,
-        virtual_ip: leafObj.virtual_ip,
-        status: leafObj.status,
-        url: leafUrl,
-        proxy_url: leafProxyUrl
-      });
-    }
-
-    const peerConnections = systemIds.filter(id => id !== sysId).map(peerId => {
-      const peerData = branchMap.get(peerId);
-      return {
-        peer_system_id: peerId,
-        peer_hostname: peerData ? peerData.hostname : peerId,
-        peer_tunnel: peerData ? peerData.tunnel_url : rootTunnelUrl,
-        status: 'interconnected',
-        latency_ms: 12
-      };
-    });
-
-    allBranches.push({
-      branch_id: sysId,
-      branch_index: bIdx,
-      hostname: bData.hostname,
-      platform: bData.platform,
-      status: branchOnlineWorkers > 0 ? 'online' : 'ready',
-      public_tunnel_url: bData.tunnel_url,
-      leaves_count: LEAVES_PER_SYSTEM,
-      online_leaves_count: branchOnlineWorkers,
-      leaves: leaves,
-      interconnected_peers: peerConnections,
-      last_seen: bData.last_seen || new Date().toISOString()
-    });
-  }
-
-  const totalSystems = allBranches.length;
-  const totalLeafLinks = totalSystems * LEAVES_PER_SYSTEM;
-  const activeLeafLinks = allLeafLinks.filter(l => l.status === 'online').length;
-
-  return {
-    ok: true,
-    success: true,
-    root: {
-      id: "space-station-multiverse-core",
-      name: "CyberVPS Space Station Multiverse Core",
-      protocol: "v2.5-multiverse-tree-mesh",
-      primary_tunnel: rootTunnelUrl,
-      timestamp: new Date().toISOString()
-    },
-    formula: "Total Leaf Links = N Systems × 20 Leaves",
-    stats: {
-      total_systems: totalSystems,
-      leaves_per_system: LEAVES_PER_SYSTEM,
-      total_leaf_links: totalLeafLinks,
-      active_leaf_links: activeLeafLinks,
-      interconnect_routes_count: totalSystems * Math.max(0, totalSystems - 1),
-      mesh_topology: "Multiverse Tree (Root -> Branch Systems -> 20 Leaves Each)",
-      tree_health: activeLeafLinks > 0 ? "100% interconnected" : "ready"
-    },
-    branches: allBranches,
-    all_leaf_links: allLeafLinks
-  };
-}
-
-function handleTreeCrossRoute(fromLeaf, targetSystem, action, payload = {}) {
-  const targetWs = getAgentSocket(targetSystem);
-  if (!targetWs) {
-    return {
-      success: false,
-      error: `Target system [${targetSystem}] has no active workers in the multiverse tree mesh`
-    };
-  }
-
-  const requestId = 'xroute_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
-  const routeMsg = {
-    type: 'TreeCrossRoute',
-    request_id: requestId,
-    from_leaf: fromLeaf,
-    target_system: targetSystem,
-    action: action,
-    payload: payload,
-    timestamp: new Date().toISOString()
-  };
-
-  try {
-    targetWs.send(JSON.stringify(routeMsg));
-    return {
-      success: true,
-      request_id: requestId,
-      status: 'routed',
-      from_leaf: fromLeaf,
-      target_system: targetSystem,
-      action: action,
-      hop_count: 1,
-      mesh_route: `${fromLeaf} -> Multiverse Core -> ${targetSystem}`
-    };
-  } catch (err) {
-    return {
-      success: false,
-      error: `Failed to deliver cross-route message: ${err.message}`
-    };
-  }
-}
-
 function getMachineStatus(m) {
   if (!m) return 'offline';
   if (m.user_disconnected) return 'disconnected_by_user';
@@ -1659,8 +1474,7 @@ function isSensitiveStrictAuthPath(reqPath) {
     reqPath.startsWith('/api/v1/fleet/cron') ||
     reqPath.startsWith('/api/v1/dr/') ||
     reqPath.startsWith('/api/v1/security/') ||
-    reqPath.startsWith('/api/v1/mesh/export/') ||
-    reqPath.startsWith('/api/v1/tree/')
+    reqPath.startsWith('/api/v1/mesh/export/')
   );
 }
 
@@ -1702,7 +1516,7 @@ function verifyAdminAuthorization(req) {
     }
   }
 
-  const configuredPairing = process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY || (tunnelManager && tunnelManager.pairingKey) || 'cybervps_pair_station_2026';
+  const configuredPairing = process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY || (tunnelManager && tunnelManager.pairingKey) || loadOrCreatePairingKey();
   const reqPath = (req.url || '').split('?')[0];
   if ((reqPath === '/api/v1/files/download' || reqPath === '/api/v1/enrollment/bootstrap') && queryPairKey && safeTimingEqual(queryPairKey, configuredPairing)) {
     return { authorized: true, user: 'paired_client', role: 'operator', source: 'query_pairing_key' };
@@ -1751,9 +1565,6 @@ function verifyAdminAuthorization(req) {
 
   if (candidates.length > 0) {
     if (hadEnrollmentToken && candidates.length === 1) {
-      if (candidates[0].token === 'cvps_enroll_master_token') {
-        return { authorized: false, reason: 'Obsolete master token cannot be used for dashboard access. Please use your instance pairing key', code: 'INVALID_CREDENTIAL', status: 401 };
-      }
       return { authorized: false, reason: 'Forbidden: Agent enrollment token cannot be used for administrative or client operations', code: 'INSUFFICIENT_ROLE', status: 403 };
     }
     if (hadExpiredSession) {
@@ -1762,54 +1573,13 @@ function verifyAdminAuthorization(req) {
     return { authorized: false, reason: 'Invalid instance pairing key or session token', code: 'INVALID_CREDENTIAL', status: 401 };
   }
 
-  // If NO candidate token was provided:
-  if (req.headers['x-simulate-public'] === 'true') {
-    return { authorized: false, reason: 'Unauthorized: Simulated public request requires instance pairing key (X-CVPS-Pairing-Key) or session token', code: 'AUTHENTICATION_REQUIRED', status: 401 };
-  }
-
-  // Strict zero-trust on sensitive control-plane endpoints even from loopback
-  if (isSensitiveStrictAuthPath(reqPath)) {
-    return { authorized: false, reason: 'Authentication required for sensitive control-plane endpoint', code: 'AUTHENTICATION_REQUIRED', status: 401 };
-  }
-
-  const hostHeader = String(req.headers.host || '').toLowerCase();
-  const hostHostname = hostHeader.replace(/:\d+$/, '');
-  const isLoopbackHost = !hostHostname || hostHostname === 'localhost' || hostHostname === '127.0.0.1' || hostHostname === '[::1]';
-  const hasProxyForwardingHeaders = !!(
-    req.headers['cf-connecting-ip'] ||
-    req.headers['cf-ray'] ||
-    req.headers['x-forwarded-for'] ||
-    req.headers['x-real-ip'] ||
-    req.headers['forwarded'] ||
-    req.headers['x-forwarded-host']
-  );
-
-  const isCloudOrProd = !!(
-    process.env.RENDER_EXTERNAL_URL ||
-    process.env.RAILWAY_ENVIRONMENT ||
-    process.env.VERCEL ||
-    process.env.VOROA ||
-    !isLoopbackHost ||
-    hasProxyForwardingHeaders ||
-    hostHeader.includes('trycloudflare.com') ||
-    hostHeader.includes('pinggy') ||
-    hostHeader.includes('getvoroa.com') ||
-    hostHeader.includes('railway.app') ||
-    hostHeader.includes('onrender.com') ||
-    process.env.NODE_ENV === 'production'
-  );
-
-  if (isCloudOrProd) {
-    return { authorized: false, reason: 'Authentication required on public control plane', code: 'AUTHENTICATION_REQUIRED', status: 401 };
-  }
-
-  const remoteIp = req.socket?.remoteAddress || '';
-  const isLoopback = (remoteIp === '127.0.0.1' || remoteIp === '::1' || remoteIp === '::ffff:127.0.0.1');
-  if (isLoopback) {
-    return { authorized: true, user: 'local_admin', role: 'admin' };
-  }
-
-  return { authorized: false, reason: 'Authentication required', code: 'AUTHENTICATION_REQUIRED', status: 401 };
+  // Zero-trust fail-closed: NEVER auto-authorize loopback or any proxy connection without valid credentials
+  return {
+    authorized: false,
+    reason: 'Authentication required: provide X-CVPS-Pairing-Key or session token',
+    code: 'AUTHENTICATION_REQUIRED',
+    status: 401
+  };
 }
 
 function requireAdminAuth(req, res, options = {}) {
@@ -1884,13 +1654,16 @@ function isPublicApiRoute(pathname) {
 }
 
 // =========================================================================
-// SLIDING WINDOW RATE LIMITER (Quantum-Safe Edge Defense)
+// SLIDING WINDOW RATE LIMITER (Quantum-Safe Edge Defense + Auth Backoff)
 // =========================================================================
 class SlidingWindowRateLimiter {
-  constructor(windowMs = 60000, defaultLimit = 300) {
+  constructor(windowMs = 60000, defaultLimit = 300, options = {}) {
     this.windowMs = windowMs;
     this.defaultLimit = defaultLimit;
+    this.bypassLoopback = options.bypassLoopback !== undefined ? options.bypassLoopback : true;
+    this.enableBackoff = Boolean(options.enableBackoff);
     this.clients = new Map();
+    this.violations = new Map();
     this.cleanupInterval = setInterval(() => this.cleanup(), 120000);
     if (this.cleanupInterval.unref) this.cleanupInterval.unref();
   }
@@ -1900,25 +1673,41 @@ class SlidingWindowRateLimiter {
     return ip === '127.0.0.1' || ip === '::1' || ip === 'localhost' || ip === '::ffff:127.0.0.1';
   }
 
-  check(ip, customLimit = null) {
-    if (this.isLoopback(ip)) {
+  check(key, customLimit = null, rawIp = null) {
+    const ipToTest = rawIp || key;
+    if (this.bypassLoopback && this.isLoopback(ipToTest)) {
       return { limited: false, remaining: 999999 };
     }
     const limit = customLimit || this.defaultLimit;
     const now = Date.now();
     const windowStart = now - this.windowMs;
 
-    let history = this.clients.get(ip);
+    if (this.enableBackoff) {
+      const lock = this.violations.get(key);
+      if (lock && lock.lockedUntil > now) {
+        const retryAfter = Math.max(1, Math.ceil((lock.lockedUntil - now) / 1000));
+        return { limited: true, retryAfter, remaining: 0, backoffSeconds: retryAfter };
+      }
+    }
+
+    let history = this.clients.get(key);
     if (!history) {
       history = [];
-      this.clients.set(ip, history);
+      this.clients.set(key, history);
     }
     while (history.length > 0 && history[0] < windowStart) {
       history.shift();
     }
     if (history.length >= limit) {
-      const retryAfter = Math.max(1, Math.ceil((history[0] + this.windowMs - now) / 1000));
-      return { limited: true, retryAfter, remaining: 0 };
+      let retryAfter = Math.max(1, Math.ceil((history[0] + this.windowMs - now) / 1000));
+      if (this.enableBackoff) {
+        const prev = this.violations.get(key) || { count: 0, lockedUntil: 0 };
+        const count = Math.min(prev.count + 1, 6);
+        const backoffMs = Math.min(this.windowMs * Math.pow(2, count - 1), 900000);
+        this.violations.set(key, { count, lockedUntil: now + backoffMs });
+        retryAfter = Math.max(retryAfter, Math.ceil(backoffMs / 1000));
+      }
+      return { limited: true, retryAfter, remaining: 0, backoffSeconds: retryAfter };
     }
     history.push(now);
     return { limited: false, remaining: limit - history.length };
@@ -1935,9 +1724,27 @@ class SlidingWindowRateLimiter {
         this.clients.delete(ip);
       }
     }
+    for (const [key, lock] of this.violations.entries()) {
+      if (!lock || lock.lockedUntil <= now) {
+        this.violations.delete(key);
+      }
+    }
   }
 }
 const rateLimiter = new SlidingWindowRateLimiter();
+const authRateLimiter = new SlidingWindowRateLimiter(60000, 5, { bypassLoopback: false, enableBackoff: true });
+
+function getAuthRateLimitBucket(pathname, method) {
+  if (method !== 'POST') return null;
+  if (pathname === '/api/v1/auth/login') return 'auth_login';
+  if (pathname === '/api/v1/access/pairing') return 'access_pairing';
+  if (pathname === '/api/v1/terminal/token' || pathname === '/api/v1/terminal/session') return 'terminal_mint';
+  if (pathname === '/api/v1/apps/stream/token') return 'app_stream_mint';
+  if (pathname === '/api/v1/remote-desktop/session' || pathname === '/api/v1/desktop/session') return 'desktop_mint';
+  if (pathname === '/api/v1/recovery/claim') return 'recovery_claim';
+  if (pathname === '/api/v1/enrollment/bootstrap') return 'enrollment_bootstrap';
+  return null;
+}
 
 // HTTP Server
 const server = http.createServer(async (req, res) => {
@@ -1951,10 +1758,12 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-XSS-Protection', '1; mode=block');
 
-  // 2. Edge Rate Limiter
-  const clientIp = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
-  const isSensitiveAuth = pathname === '/api/v1/auth/login' || pathname === '/api/v1/recovery/claim' || pathname === '/api/v1/enrollment/bootstrap';
-  const limitCheck = rateLimiter.check(clientIp, isSensitiveAuth ? 60 : 300);
+  // 2. Edge Rate Limiter (strict 5/min + backoff on auth/pairing/token-minters; never bypassed on loopback)
+  const clientIp = (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
+  const authBucket = getAuthRateLimitBucket(pathname, method);
+  const limitCheck = authBucket
+    ? authRateLimiter.check(`${clientIp}:${authBucket}`, 5, clientIp)
+    : rateLimiter.check(clientIp, 300, clientIp);
   if (limitCheck.limited) {
     res.writeHead(429, {
       'Content-Type': 'application/json',
@@ -1963,7 +1772,8 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({
       error: 'Too Many Requests',
       message: `Rate limit exceeded. Please retry after ${limitCheck.retryAfter} seconds.`,
-      retry_after_seconds: limitCheck.retryAfter
+      retry_after_seconds: limitCheck.retryAfter,
+      backoff_seconds: limitCheck.backoffSeconds || limitCheck.retryAfter
     }));
     return;
   }
@@ -2933,14 +2743,14 @@ const server = http.createServer(async (req, res) => {
     if (queryServer) {
       return queryServer.trim().replace(/\/+$/, '');
     }
-    try {
-      const cached = tunnelManager.loadCachedPublicTunnelUrl();
-      if (cached && cached.public_url && cached.public_url.startsWith('https://')) {
-        return cached.public_url.replace(/\/+$/, '');
-      }
-    } catch (_) {}
-    if (tunnelManager.publicUrl && tunnelManager.providerName !== 'localhost') {
-      return tunnelManager.publicUrl.replace(/\/+$/, '');
+    const fwdProto = req.headers['x-forwarded-proto'];
+    const fwdHost = req.headers['x-forwarded-host'];
+    const reqHost = String(fwdHost || req.headers.host || '').trim();
+    const reqHostname = reqHost.replace(/:\d+$/, '').toLowerCase();
+    const isLoopbackReqHost = !reqHostname || reqHostname === 'localhost' || reqHostname === '127.0.0.1' || reqHostname === '[::1]';
+    if (reqHost && !isLoopbackReqHost) {
+      const inferredProto = fwdProto || (reqHostname.endsWith('.railway.app') || reqHostname.endsWith('.trycloudflare.com') || reqHostname.endsWith('.onrender.com') || reqHostname.includes('pinggy') || (req.connection && req.connection.encrypted) ? 'https' : 'http');
+      return `${inferredProto}://${reqHost}`.replace(/\/+$/, '');
     }
     if (process.env.CYBERVPS_PUBLIC_URL) {
       return process.env.CYBERVPS_PUBLIC_URL.trim().replace(/\/+$/, '');
@@ -2948,11 +2758,17 @@ const server = http.createServer(async (req, res) => {
     if (process.env.RAILWAY_PUBLIC_DOMAIN) {
       return `https://${process.env.RAILWAY_PUBLIC_DOMAIN.trim().replace(/\/+$/, '')}`;
     }
-    const fwdProto = req.headers['x-forwarded-proto'];
-    const hostProto = fwdProto || (req.connection && req.connection.encrypted ? 'https' : 'http');
-    const fwdHost = req.headers['x-forwarded-host'];
-    const reqHost = fwdHost || req.headers.host || '';
+    if (tunnelManager.publicUrl && tunnelManager.providerName !== 'localhost') {
+      return tunnelManager.publicUrl.replace(/\/+$/, '');
+    }
+    try {
+      const cached = tunnelManager.loadCachedPublicTunnelUrl();
+      if (cached && cached.public_url && cached.public_url.startsWith('https://')) {
+        return cached.public_url.replace(/\/+$/, '');
+      }
+    } catch (_) {}
     if (reqHost) {
+      const hostProto = fwdProto || (req.connection && req.connection.encrypted ? 'https' : 'http');
       return `${hostProto}://${reqHost}`;
     }
     return (tunnelManager && tunnelManager.publicUrl) ? tunnelManager.publicUrl : `http://127.0.0.1:${PORT}`;
@@ -3523,113 +3339,6 @@ const server = http.createServer(async (req, res) => {
       tunnel_provider: tInfo.provider,
       public_url: tInfo.public_url,
       pairing_key: tunnelManager.pairingKey
-    }));
-    return;
-  }
-
-  // 2B-5. MULTIVERSE TREE MESH: N SYSTEMS × 20 LEAF LINKS TOPOLOGY
-  if (pathname === '/api/v1/tree/multiverse' && method === 'GET') {
-    const topology = getMultiverseTreeTopology();
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(topology));
-    return;
-  }
-
-  // 2B-6. FLAT LIST OF ALL MULTIVERSE LEAF LINKS (20 per system -> 20, 40, 80...)
-  if (pathname === '/api/v1/tree/leaves' && method === 'GET') {
-    const topology = getMultiverseTreeTopology();
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
-      ok: true,
-      success: true,
-      total_leaves: topology.stats.total_leaf_links,
-      leaves_per_system: LEAVES_PER_SYSTEM,
-      total_systems: topology.stats.total_systems,
-      active_leaves: topology.stats.active_leaf_links,
-      formula: "1 system = 20 links, 2 systems = 40 links, 4 systems = 80 links, N systems = N*20 links",
-      leaf_links: topology.all_leaf_links
-    }));
-    return;
-  }
-
-  // 2B-7. INTER-SYSTEM CROSS-ROUTE COMMAND EXECUTION
-  if (pathname === '/api/v1/tree/cross-route' && method === 'POST') {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', () => {
-      try {
-        const payload = JSON.parse(body || '{}');
-        const fromLeaf = payload.from_leaf || 'root';
-        const targetSystem = payload.target_system || payload.machine_id;
-        const action = payload.action || 'ping';
-        if (!targetSystem) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: false, error: 'target_system is required for tree cross-route' }));
-          return;
-        }
-        const result = handleTreeCrossRoute(fromLeaf, targetSystem, action, payload.payload || {});
-        const statusCode = result.success ? 200 : 404;
-        res.writeHead(statusCode, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result));
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, error: e.message }));
-      }
-    });
-    return;
-  }
-
-  // 2B-8. INTER-SYSTEM TREE GOSSIP & PEER ANNOUNCEMENT
-  if (pathname === '/api/v1/tree/gossip' && method === 'POST') {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', () => {
-      try {
-        const payload = JSON.parse(body || '{}');
-        const systemId = payload.system_id || payload.machine_id;
-        if (systemId && payload.cloudflare_tunnel_url) {
-          const m = db.machines.get(systemId);
-          if (m) {
-            m.cloudflare_tunnel_url = payload.cloudflare_tunnel_url;
-            m.last_seen = new Date().toISOString();
-          }
-        }
-        const topology = getMultiverseTreeTopology();
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
-          ok: true,
-          success: true,
-          gossip_acknowledged: true,
-          system_id: systemId,
-          peer_systems_count: topology.stats.total_systems,
-          mesh_peers: topology.branches.filter(b => b.branch_id !== systemId).map(b => ({
-            branch_id: b.branch_id,
-            tunnel_url: b.public_tunnel_url,
-            status: b.status
-          }))
-        }));
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, error: e.message }));
-      }
-    });
-    return;
-  }
-
-  // 2B-9. MULTIVERSE TREE REAL-TIME TELEMETRY & EVENTS
-  if (pathname === '/api/v1/tree/events' && method === 'GET') {
-    const limit = parseInt(parsedUrl.searchParams.get('limit') || '50', 10);
-    const topology = getMultiverseTreeTopology();
-    const events = (db.treeEvents || []).slice(-limit);
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
-      ok: true,
-      success: true,
-      total_systems: topology.stats.total_systems,
-      total_leaves: topology.stats.total_leaf_links,
-      active_leaves: topology.stats.active_leaf_links,
-      events,
-      timestamp: new Date().toISOString()
     }));
     return;
   }
@@ -6483,11 +6192,6 @@ const server = http.createServer(async (req, res) => {
     try {
       const mem = process.memoryUsage();
       const upSec = Math.floor(process.uptime());
-      let treeStats = { total_leaf_links: 0, active_leaf_links: 0 };
-      try {
-        const topo = getMultiverseTreeTopology();
-        if (topo && topo.stats) treeStats = topo.stats;
-      } catch (_) {}
       const liveAgents = Array.from(db.connectedAgents.values()).filter(ws => ws && ws.readyState === WebSocket.OPEN).length;
       
       const body = [
@@ -6503,12 +6207,6 @@ const server = http.createServer(async (req, res) => {
         '# HELP cybervps_connected_agents_total Total number of live WebSocket connected agents',
         '# TYPE cybervps_connected_agents_total gauge',
         `cybervps_connected_agents_total ${liveAgents}`,
-        '# HELP cybervps_multiverse_leaves_total Total leaf links in the multiverse tree mesh',
-        '# TYPE cybervps_multiverse_leaves_total gauge',
-        `cybervps_multiverse_leaves_total ${treeStats.total_leaf_links || 0}`,
-        '# HELP cybervps_multiverse_leaves_active Active leaf links in the multiverse tree mesh',
-        '# TYPE cybervps_multiverse_leaves_active gauge',
-        `cybervps_multiverse_leaves_active ${treeStats.active_leaf_links || 0}`,
         '# HELP cybervps_memory_heap_used_bytes V8 heap memory currently used in bytes',
         '# TYPE cybervps_memory_heap_used_bytes gauge',
         `cybervps_memory_heap_used_bytes ${mem.heapUsed}`,
@@ -6523,7 +6221,7 @@ const server = http.createServer(async (req, res) => {
         `cybervps_uptime_seconds ${upSec}`,
         '# HELP cybervps_doctor_checks_total Total diagnostics checks available in doctor engine',
         '# TYPE cybervps_doctor_checks_total gauge',
-        'cybervps_doctor_checks_total 26',
+        'cybervps_doctor_checks_total 25',
         ''
       ].join('\n');
       res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' });
@@ -8032,7 +7730,7 @@ const server = http.createServer(async (req, res) => {
         const { username, password } = JSON.parse(body || '{}');
         const expectedUser = process.env.CYBERVPS_ADMIN_USER || 'admin';
         const isProd = process.env.NODE_ENV === 'production';
-        const expectedPass = process.env.CYBERVPS_ADMIN_PASSWORD || (isProd ? null : 'Cyberexpert2026!');
+        const expectedPass = process.env.CYBERVPS_ADMIN_PASSWORD || (isProd ? null : loadOrCreateAdminPassword());
 
         if (!expectedPass) {
           res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -13084,8 +12782,6 @@ module.exports = {
   isServerProtectedPath,
   getMachineBackendInventory,
   getAllClusterBackends,
-  getMultiverseTreeTopology,
-  handleTreeCrossRoute,
   cleanup
 };
 

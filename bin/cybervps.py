@@ -55,6 +55,27 @@ os.makedirs(QUARANTINE_DIR, exist_ok=True)
 os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
 
 
+def load_local_pairing_key():
+    env_key = os.environ.get("CVPS_PAIRING_KEY") or os.environ.get("PAIRING_KEY") or os.environ.get("BOOTSTRAP_SECRET")
+    if env_key and env_key.strip():
+        return env_key.strip()
+    candidates = [
+        os.environ.get("CYBERVPS_PAIRING_KEY_FILE"),
+        os.path.join(ACTIVE_DIR, ".pairing.key"),
+        os.path.join(BASE_DIR, ".pairing.key"),
+    ]
+    for path_candidate in candidates:
+        if path_candidate and os.path.exists(path_candidate):
+            try:
+                with open(path_candidate, "r", encoding="utf-8") as f:
+                    val = f.read().strip()
+                if val:
+                    return val
+            except Exception:
+                pass
+    return None
+
+
 def is_admin():
     if platform.system() == "Windows":
         try:
@@ -192,10 +213,14 @@ def cmd_status():
     print(f"  Server Target   : {cfg.get('server_url')}")
     print(f"  Machine ID      : {cfg.get('machine_id')}")
 
-    # Server reachability check
+    # Server reachability check (authenticate using 0600 local pairing key file or env)
     server_status = "UNKNOWN"
     try:
-        req = urllib.request.Request(f"{cfg.get('server_url').rstrip('/')}/api/v1/machines", headers={"User-Agent": "CyberVPS-CLI/1.0"})
+        cli_headers = {"User-Agent": "CyberVPS-CLI/1.0"}
+        pk = load_local_pairing_key()
+        if pk:
+            cli_headers["X-CVPS-Pairing-Key"] = pk
+        req = urllib.request.Request(f"{cfg.get('server_url').rstrip('/')}/api/v1/machines", headers=cli_headers)
         with urllib.request.urlopen(req, timeout=3.5) as resp:
             data = resp.read().decode("utf-8")
             if cfg.get("machine_id") in data:
@@ -228,22 +253,18 @@ def cmd_start():
     # Validate enrollment token presence or self-heal canonical node token
     token = cfg.get("token") or ""
     if not token or token == "cvps_enroll_master_token":
-        pairing_secret = (
-            os.environ.get("CVPS_PAIRING_KEY")
-            or os.environ.get("PAIRING_KEY")
-            or os.environ.get("BOOTSTRAP_SECRET")
-            or "cybervps_pair_station_2026"
-        )
-        mid = cfg.get("machine_id") or f"cvps_{socket.gethostname()}"
-        sig = hmac.new(pairing_secret.encode("utf-8"), f"node:{mid}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
-        token = f"cvps_node_{mid}_{sig}"
-        cfg["token"] = token
-        try:
-            with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=2)
-            print(f"[*] Self-healed authenticated node token in config: {token[:16]}...")
-        except Exception:
-            pass
+        pairing_secret = load_local_pairing_key()
+        if pairing_secret:
+            mid = cfg.get("machine_id") or f"cvps_{socket.gethostname()}"
+            sig = hmac.new(pairing_secret.encode("utf-8"), f"node:{mid}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+            token = f"cvps_node_{mid}_{sig}"
+            cfg["token"] = token
+            try:
+                with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+                    json.dump(cfg, f, indent=2)
+                print(f"[*] Self-healed authenticated node token in config: {token[:16]}...")
+            except Exception:
+                pass
 
     # If systemd is available and root, prefer systemctl
     if platform.system() != "Windows" and os.geteuid() == 0 and os.path.exists("/etc/systemd/system/cybervps-agent.service"):
@@ -926,7 +947,10 @@ def notify_server_security(endpoint, payload):
         "Content-Type": "application/json",
         "User-Agent": "CyberVPS-Security-CLI/1.0"
     }
-    if token:
+    pk = load_local_pairing_key()
+    if pk:
+        headers["X-CVPS-Pairing-Key"] = pk
+    elif token:
         headers["Authorization"] = f"Bearer {token}"
     try:
         data = json.dumps(payload).encode("utf-8")

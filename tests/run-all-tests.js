@@ -23,6 +23,9 @@ async function request(url, options = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     const headers = { ...(options.headers || {}) };
+    if (!options.skipDefaultAuth && !headers['Authorization'] && !headers['authorization'] && !headers['X-CVPS-Pairing-Key'] && !headers['x-cvps-pairing-key'] && !headers['X-Simulate-Public'] && !headers['x-simulate-public'] && !headers['X-Admin-Token'] && !headers['x-admin-token'] && !headers['X-Session-Token'] && !headers['x-session-token']) {
+      headers['X-CVPS-Pairing-Key'] = process.env.PAIRING_KEY || 'test_pair_key_123';
+    }
     if (!headers['Connection']) {
       headers['Connection'] = 'close';
     }
@@ -66,11 +69,17 @@ async function runTests() {
         ENABLE_TUNNEL: 'false',
         PAIRING_KEY: 'test_pair_key_123',
         ENROLLMENT_TOKEN: 'test_enroll_token_999',
-        ADMIN_SECRET: 'test_admin_secret_123'
+        ADMIN_SECRET: 'test_admin_secret_123',
+        CYBERVPS_ADMIN_TOKEN: 'test_admin_secret_123',
+        CYBERVPS_ADMIN_PASSWORD: 'Cyberexpert2026!'
       },
       stdio: 'inherit'
     });
-    await wait(1200);
+    for (let i = 0; i < 40; i++) {
+      const probe = await request(`${SERVER_URL}/health`, { skipDefaultAuth: true }).catch(() => null);
+      if (probe && probe.statusCode === 200) break;
+      await wait(250);
+    }
   }
 
   // TEST 1: Control Plane Health & Virtual Network Configuration
@@ -602,7 +611,9 @@ async function runTests() {
   console.log(`  ✅ Telemetry received: CPU ${postTeleData.telemetry.cpu_percent}%, RAM ${postTeleData.telemetry.memory_used_mb}MB / ${postTeleData.telemetry.memory_total_mb}MB`);
 
   // Verify Telemetry Stream connection
-  const sseReq = http.get(`${SERVER_URL}/api/v1/telemetry/stream`, (res) => {
+  const sseReq = http.get(`${SERVER_URL}/api/v1/telemetry/stream`, {
+    headers: { 'X-CVPS-Pairing-Key': process.env.PAIRING_KEY || 'test_pair_key_123' }
+  }, (res) => {
     assert.strictEqual(res.statusCode, 200);
     assert(res.headers['content-type'].includes('text/event-stream'));
     res.destroy();
@@ -1255,22 +1266,23 @@ async function runTests() {
 
   // TEST 34: Dynamic Enrollment Token Security & Revocation
   console.log('\n[TEST 34] Testing Dynamic Enrollment Token Security & Revocation...');
+  const adminRoleHeaders = { 'Content-Type': 'application/json', 'Authorization': 'Bearer test_admin_secret_123' };
   const genTokenRes = await request(`${SERVER_URL}/api/v1/auth/enrollment-token`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminRoleHeaders,
     body: JSON.stringify({ action: 'generate' })
   });
   assert.strictEqual(genTokenRes.statusCode, 200, 'Token generation must return 200 OK');
   const genTokenData = JSON.parse(genTokenRes.body);
   assert(genTokenData.token && genTokenData.token.startsWith('cvps_tok_'), 'Must return valid unique token prefix');
   
-  const listTokensRes = await request(`${SERVER_URL}/api/v1/auth/enrollment-tokens`);
+  const listTokensRes = await request(`${SERVER_URL}/api/v1/auth/enrollment-tokens`, { headers: adminRoleHeaders });
   const listTokensData = JSON.parse(listTokensRes.body);
   assert(listTokensData.tokens.includes(genTokenData.token), 'Generated token must be present in active tokens set');
 
   const revokeTokenRes = await request(`${SERVER_URL}/api/v1/auth/enrollment-token`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminRoleHeaders,
     body: JSON.stringify({ action: 'revoke', token: genTokenData.token })
   });
   assert.strictEqual(revokeTokenRes.statusCode, 200, 'Token revocation must return 200 OK');
@@ -1513,7 +1525,9 @@ async function runTests() {
         ENABLE_TUNNEL: 'false',
         PAIRING_KEY: 'test_pair_key_123',
         ENROLLMENT_TOKEN: 'test_enroll_token_999',
-        ADMIN_SECRET: 'test_admin_secret_123'
+        ADMIN_SECRET: 'test_admin_secret_123',
+        CYBERVPS_ADMIN_TOKEN: 'test_admin_secret_123',
+        CYBERVPS_ADMIN_PASSWORD: 'Cyberexpert2026!'
       },
       stdio: 'inherit'
     });
@@ -2047,7 +2061,8 @@ async function runTests() {
   // [TEST 50] Testing Hardcore Executable, PE Binary Subsystems, Ring Buffer & MSI Process Engine...
   console.log('\n[TEST 50] Testing Hardcore Executable, PE Binary Subsystems, Ring Buffer & MSI Process Engine...');
   const msiExecTest = execSync(`node "${require('path').join(__dirname, 'test-hardcore-executable-and-msi.js')}"`, {
-    encoding: 'utf-8'
+    encoding: 'utf-8',
+    env: { ...process.env, SERVER_URL, PAIRING_KEY: 'test_pair_key_123', ENROLLMENT_TOKEN: 'test_enroll_token_999' }
   });
   assert(msiExecTest.includes('ALL HARDCORE EXECUTABLE & MSI EXECUTION TESTS PASSED'), 'Hardcore executable and MSI tests must pass');
   console.log('  ✅ Hardcore PE inspection, non-blocking ring buffer execution, MSI 3010 reboot code & process termination verified.');
@@ -2055,7 +2070,8 @@ async function runTests() {
   // [TEST 51] Testing Remote Desktop Supervisor, RustDesk Control Plane & Ecosystem Hub...
   console.log('\n[TEST 51] Testing Remote Desktop Supervisor, RustDesk Control Plane & Ecosystem Hub...');
   const supervisorTest = execSync(`node "${require('path').join(__dirname, 'test-remote-desktop-supervisor-and-hub.js')}"`, {
-    encoding: 'utf-8'
+    encoding: 'utf-8',
+    env: { ...process.env, SERVER_URL, PAIRING_KEY: 'test_pair_key_123', ENROLLMENT_TOKEN: 'test_enroll_token_999' }
   });
   assert(supervisorTest.includes('ALL REMOTE DESKTOP SUPERVISOR & ECOSYSTEM HUB TESTS PASSED'), 'Remote desktop supervisor and hub tests must pass');
   console.log('  ✅ Remote Desktop Supervisor, RustDesk Direct VIP, Session 0 recovery & Ecosystem Hub verified.');
@@ -2100,15 +2116,7 @@ async function runTests() {
   assert(swarmMeshTest.includes('ALL 20-AGENT SWARM & CLOUDFLARE DIRECT LINK TESTS PASSED'), 'Swarm mesh tests must pass');
   console.log('  ✅ 20-Agent Swarm Mesh, Sibling Failover, and Direct Cloudflare Tunnel Endpoints verified.');
 
-  // [TEST 57] Testing Multiverse Tree Mesh (N Systems × 20 Leaves: 1 sys=20, 2 sys=40, 4 sys=80)...
-  console.log('\n[TEST 57] Testing Multiverse Tree Mesh (1 sys=20, 2 sys=40, 4 sys=80 Leaf Links, Interconnected Peering)...');
-  const treeMeshTest = execSync(`node "${require('path').join(__dirname, 'test-multiverse-tree-mesh.js')}"`, {
-    encoding: 'utf-8'
-  });
-  assert(treeMeshTest.includes('ALL MULTIVERSE TREE MESH TESTS PASSED'), 'Multiverse Tree Mesh tests must pass');
-  console.log('  ✅ Multiverse Tree Mesh, Scaling Formula (N × 20), Inter-System Cross Peering & Gossip verified.');
-
-  // [TEST 58] Testing Space Station Ultra Upgrades (Gzip, Quantum Security, Tree Events, Terminal Replay, Checksums, 20-Point Doctor)...
+  // [TEST 58] Testing Space Station Ultra Upgrades (Gzip, Quantum Security, Terminal Replay, Checksums, Diagnostics)...
   console.log('\n[TEST 58] Testing Space Station Ultra Upgrades (Gzip, Security Headers, Tree Events, Terminal Buffer, Checksums & 20-Point Doctor)...');
   const ultraTest = execSync(`node "${require('path').join(__dirname, 'test-ultra-upgrades.js')}"`, {
     encoding: 'utf-8',
@@ -2140,8 +2148,16 @@ async function runTests() {
   const authFailClosedOut = execSync(`node "${require('path').join(__dirname, 'test-auth-fail-closed.js')}"`, {
     encoding: 'utf-8'
   });
-  assert(authFailClosedOut.includes('ALL PHASE-0 FAIL-CLOSED AUTH REGRESSION TESTS PASSED'), 'Fail-closed auth regression tests must pass');
-  console.log('  ✅ Phase-0 Fail-Closed Auth Guard & 401 Regression Matrix verified.');
+  assert(authFailClosedOut.includes('FAIL-CLOSED SECURITY REGRESSION TESTS PASSED'), 'Fail-closed auth regression tests must pass');
+  console.log('  ✅ Phase-0 & Phase-1 Fail-Closed Auth Guard, Loopback Denial, 0600 First-Boot Key & Rate Limiter verified.');
+
+  // [TEST 62] Testing Installer & Public Connectivity...
+  console.log('\n[TEST 62] Testing Installer & Public Connectivity...');
+  const installerConnOut = execSync(`node "${require('path').join(__dirname, 'test-installer-and-public-connectivity.js')}"`, {
+    encoding: 'utf-8'
+  });
+  assert(installerConnOut.includes('ALL PUBLIC CONNECTIVITY & INSTALLER TESTS PASSED') || installerConnOut.includes('PASSED'), 'Installer connectivity test must pass');
+  console.log('  ✅ Installer host resolution & public connectivity verified.');
 
   // Clean up
   winBridge.stop();

@@ -15,14 +15,19 @@ process.env.PORT = PORT;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_TUNNEL = 'false';
 process.env.ENROLLMENT_TOKEN = 'test_enroll_token_999';
+process.env.PAIRING_KEY = process.env.PAIRING_KEY || 'test_swarm_pair_2026';
 
 // Helper for HTTP requests
 function httpRequest(url, options = {}) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
+    const headers = {
+      'X-CVPS-Pairing-Key': process.env.PAIRING_KEY,
+      ...(options.headers || {})
+    };
     const req = http.request(parsed, {
       method: options.method || 'GET',
-      headers: options.headers || {}
+      headers
     }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);

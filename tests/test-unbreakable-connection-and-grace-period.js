@@ -15,6 +15,7 @@ const assert = require('assert');
 
 process.env.PORT = '9974';
 process.env.ENROLLMENT_TOKEN = 'test_unbreakable_token_123';
+process.env.PAIRING_KEY = process.env.PAIRING_KEY || 'test_unbreakable_pair_2026';
 process.env.NODE_ENV = 'test';
 
 const { server, db, getMachineStatus, sendAgentRequest, sendServerCommand } = require('../services/server');
@@ -30,6 +31,7 @@ function httpRequest(method, path, body = null, headers = {}) {
       method,
       headers: {
         'Content-Type': 'application/json',
+        'X-CVPS-Pairing-Key': process.env.PAIRING_KEY,
         ...headers
       }
     }, res => {

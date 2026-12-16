@@ -6,10 +6,13 @@
 const fs = require('fs');
 const path = require('path');
 
-function build() {
-  console.log('================================================================');
-  console.log('🔨 BUILDING CYBERVPS SPACE STATION MODULAR FRONTEND');
-  console.log('================================================================');
+function build(options = {}) {
+  const checkOnly = Boolean(options.checkOnly);
+  if (!checkOnly) {
+    console.log('================================================================');
+    console.log('🔨 BUILDING CYBERVPS SPACE STATION MODULAR FRONTEND');
+    console.log('================================================================');
+  }
 
   const srcDir = path.join(__dirname, '../apps/dashboard/src');
   const targetAppsHtml = path.join(__dirname, '../apps/dashboard/index.html');
@@ -37,16 +40,18 @@ function build() {
     if (fs.existsSync(fullPath)) {
       const content = fs.readFileSync(fullPath, 'utf8');
       bundledJs += `\n/* --- ${m} --- */\n${content}\n`;
-      console.log(`  📦 Bundled module: ${m} (${content.length} bytes)`);
-    } else {
+      if (!checkOnly) {
+        console.log(`  📦 Bundled module: ${m} (${content.length} bytes)`);
+      }
+    } else if (!checkOnly) {
       console.warn(`  ⚠️ Module not found: ${m}`);
     }
   }
 
   // Preserve existing head, styles, and body template from existing index.html
-  let existingHtml = '';
+  let existingAppsHtml = '';
   if (fs.existsSync(targetAppsHtml)) {
-    existingHtml = fs.readFileSync(targetAppsHtml, 'utf8');
+    existingAppsHtml = fs.readFileSync(targetAppsHtml, 'utf8');
   }
 
   // Inject or update the bundled modules script block before </body>
@@ -54,7 +59,7 @@ function build() {
   const bundleMarkerEnd = '<!-- BUNDLED_MODULES_END -->';
   const injectedScriptBlock = `${bundleMarkerStart}\n<script>\n${bundledJs}\n</script>\n${bundleMarkerEnd}`;
 
-  let finalHtml = existingHtml;
+  let finalHtml = existingAppsHtml;
   if (finalHtml.includes(bundleMarkerStart) && finalHtml.includes(bundleMarkerEnd)) {
     const regex = new RegExp(`${bundleMarkerStart}[\\s\\S]*?${bundleMarkerEnd}`, 'g');
     finalHtml = finalHtml.replace(regex, injectedScriptBlock);
@@ -62,6 +67,22 @@ function build() {
     finalHtml = finalHtml.replace('</body>', `${injectedScriptBlock}\n</body>`);
   } else {
     finalHtml += `\n${injectedScriptBlock}`;
+  }
+
+  if (checkOnly) {
+    const existingRootHtml = fs.existsSync(targetRootHtml) ? fs.readFileSync(targetRootHtml, 'utf8') : '';
+    const appsMatch = existingAppsHtml === finalHtml;
+    const rootMatch = existingRootHtml === finalHtml;
+    const parityMatch = existingAppsHtml === existingRootHtml;
+    if (!appsMatch || !rootMatch || !parityMatch) {
+      console.error('❌ Dashboard parity/build check FAILED! Run `node scripts/build-dashboard.js` to regenerate.');
+      if (!appsMatch) console.error('   - apps/dashboard/index.html is out of date with bundled modules');
+      if (!rootMatch) console.error('   - index.html is out of date with bundled modules');
+      if (!parityMatch) console.error('   - index.html differs from apps/dashboard/index.html');
+      process.exit(1);
+    }
+    console.log(`✅ Dashboard parity check PASSED (${Buffer.byteLength(finalHtml, 'utf8')} bytes, index.html === apps/dashboard/index.html).`);
+    return;
   }
 
   // Write to both canonical destinations
@@ -77,7 +98,7 @@ function build() {
 }
 
 if (require.main === module) {
-  build();
+  build({ checkOnly: process.argv.includes('--check') });
 }
 
 module.exports = { build };

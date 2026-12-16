@@ -998,7 +998,6 @@
     <ul class="nav-list">
       <li><a class="nav-item active" onclick="navigate('overview')"><svg viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Overview</a></li>
       <li><a class="nav-item" onclick="navigate('machines')"><svg viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>Instances Fleet</a></li>
-      <li><a class="nav-item" id="nav-swarm" onclick="navigate('swarm')"><svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>20-Agent Swarm <span class="badge badge-success" id="nav-badge-tree-leaves" style="font-size:0.62rem; padding:1px 5px; margin-left:auto;">20x</span></a></li>
       <li><a class="nav-item" onclick="navigate('recovery')"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>Disaster Recovery</a></li>
       <li><a class="nav-item" onclick="navigate('apps')"><svg viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>Applications</a></li>
       <li><a class="nav-item" onclick="navigate('desktop')"><svg viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/><circle cx="12" cy="10" r="2"/></svg>Remote Desktop</a></li>
@@ -1052,7 +1051,6 @@
       <div class="header-right">
         <div id="ultra-radar-hud" style="display:inline-flex; align-items:center; gap:0.5rem; margin-right:0.25rem;">
           <span id="hud-latency-pill" title="Control Plane Ping Latency" style="display:inline-flex; align-items:center; gap:4px; font-size:0.75rem; font-weight:600; padding:4px 10px; border-radius:12px; background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); color:var(--status-online);"><span style="width:6px; height:6px; border-radius:50%; background:#10b981; box-shadow:0 0 6px #10b981;"></span><span id="hud-latency-val">1ms</span></span>
-          <span id="hud-tree-pill" title="Multiverse Tree Mesh Leaves (N × 20)" style="display:inline-flex; align-items:center; gap:4px; font-size:0.75rem; font-weight:600; padding:4px 10px; border-radius:12px; background:rgba(0,240,255,0.08); border:1px solid rgba(0,240,255,0.3); color:var(--accent-cyan);"><span style="font-size:0.8rem;">🌿</span><span id="hud-tree-val">20 Leaves</span></span>
           <a id="hud-metrics-pill" href="#" onclick="openMetricsStream(event)" title="Prometheus OpenMetrics Stream" style="display:inline-flex; align-items:center; gap:4px; font-size:0.75rem; font-weight:600; padding:4px 10px; border-radius:12px; background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.3); color:#c084fc; text-decoration:none;"><span style="width:6px; height:6px; border-radius:50%; background:#a855f7; box-shadow:0 0 6px #a855f7;"></span><span>Metrics</span></a>
         </div>
         <button class="btn btn-secondary" id="btn-quick-cf-mesh" onclick="openCloudflareMeshModal()" title="Direct Cloudflare Mesh & Tunnel Connection" style="display:inline-flex; align-items:center; gap:0.4rem; border-color:rgba(0,240,255,0.4); color:var(--accent-cyan); background:rgba(0,240,255,0.08);">
@@ -1224,109 +1222,6 @@
                 <tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">No audit events recorded yet.</td></tr>
               </tbody>
             </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- VIEW: 20-AGENT SWARM & MULTIVERSE TREE MESH -->
-      <div id="view-swarm" class="view-panel" style="display:none;">
-        <!-- Top Multiverse Tree Status & Direct-Link HUD -->
-        <div class="card" style="margin-bottom:1.25rem; border:1px solid rgba(0,240,255,0.25); background:radial-gradient(circle at 10% 20%, rgba(0,240,255,0.06), transparent 70%), var(--bg-surface);">
-          <div class="card-header" style="flex-wrap:wrap; gap:1rem; justify-content:space-between;">
-            <div>
-              <div style="display:flex; align-items:center; gap:0.65rem;">
-                <span class="status-indicator online" style="width:12px; height:12px; background:#10b981; box-shadow:0 0 12px #10b981;"></span>
-                <div class="card-title" style="margin:0; font-size:1.15rem; color:#fff;">🌳 Multiverse Tree Mesh (20 Leaves Per System)</div>
-                <span class="badge badge-success" id="tree-mesh-badge" style="font-size:0.75rem; font-weight:700;">N × 20 Dynamic Links</span>
-              </div>
-              <div class="card-desc" style="margin-top:0.35rem; color:var(--text-secondary);">
-                Every registered system spawns <strong>20 leaf links with identical powers</strong> (1 system = 20 links, 2 systems = 40 links, 4 systems = 80 links). Fully interconnected in an autonomous tree topology.
-              </div>
-            </div>
-            <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
-              <button class="btn btn-secondary" onclick="openCloudflareMeshModal()" style="font-size:0.8rem; border-color:var(--accent-cyan); color:var(--accent-cyan); background:rgba(0,240,255,0.08);">
-                🌐 Cloudflare Link
-              </button>
-              <button class="btn btn-secondary" onclick="pingAllSwarmAgents()" style="font-size:0.8rem;">
-                🔄 Ping All Leaves
-              </button>
-              <button class="btn btn-primary" onclick="triggerSwarmCloudflareTunnel()" style="font-size:0.8rem; background:linear-gradient(135deg, #10b981 0%, #00f0ff 100%); color:#000; font-weight:700; border:none;">
-                ⚡ Launch CF Tunnel
-              </button>
-            </div>
-          </div>
-          <div class="card-body">
-            <!-- Active Public Link Banner -->
-            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem; padding:0.85rem 1.15rem; background:rgba(0,0,0,0.3); border:1px solid rgba(0,240,255,0.18); border-radius:var(--radius-sm); margin-bottom:1.25rem;">
-              <div style="display:flex; align-items:center; gap:0.75rem; min-width:280px; flex:1;">
-                <span style="font-size:1.2rem;">🌐</span>
-                <div>
-                  <div style="font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em; font-weight:600;">Active Multiverse Public Tunnel Link</div>
-                  <div id="swarm-public-link-text" style="font-family:var(--font-mono); font-size:0.92rem; color:var(--accent-cyan); font-weight:700; word-break:break-all;">Detecting Cloudflare Tunnel...</div>
-                </div>
-              </div>
-              <div style="display:flex; gap:0.5rem; flex-shrink:0;">
-                <button class="btn btn-secondary" onclick="copySwarmPublicLink()" style="font-size:0.78rem; padding:0.35rem 0.75rem;">📋 Copy Link</button>
-                <button class="btn btn-primary" onclick="connectFrontendToSwarmTunnel()" style="font-size:0.78rem; padding:0.35rem 0.85rem;">⚡ Direct Connect</button>
-              </div>
-            </div>
-
-            <!-- Tree Mesh KPIs -->
-            <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); margin-bottom:1rem;">
-              <div class="kpi-card" style="padding:0.85rem;">
-                <span class="kpi-label">Active Multiverse Leaves</span>
-                <span class="kpi-value" id="swarm-online-count" style="color:#10b981; font-size:1.6rem;">20 / 20</span>
-                <span class="kpi-subtext" id="tree-kpi-subtext">1 System × 20 Leaves</span>
-              </div>
-              <div class="kpi-card" style="padding:0.85rem;">
-                <span class="kpi-label">Registered Branches (Systems)</span>
-                <span class="kpi-value" id="tree-systems-count" style="color:var(--accent-cyan); font-size:1.6rem;">1 Host</span>
-                <span class="kpi-subtext">Tree Branch Nodes</span>
-              </div>
-              <div class="kpi-card" style="padding:0.85rem;">
-                <span class="kpi-label">Inter-System Cross Peering</span>
-                <span class="kpi-value" id="tree-peering-status" style="color:#38bdf8; font-size:1.4rem;">100% Peered</span>
-                <span class="kpi-subtext">Leaf-to-Leaf Cross Routes</span>
-              </div>
-              <div class="kpi-card" style="padding:0.85rem;">
-                <span class="kpi-label">Railway Dependency</span>
-                <span class="kpi-value" style="color:var(--status-online); font-size:1.6rem;">0% (Off)</span>
-                <span class="kpi-subtext">Direct Cloudflare & Local</span>
-              </div>
-            </div>
-
-            <!-- Inter-System Cross-Route & Branch Matrix Bar -->
-            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem; padding:0.75rem 1rem; background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.2); border-radius:var(--radius-sm);">
-              <div style="display:flex; align-items:center; gap:0.6rem;">
-                <span style="font-size:1.1rem;">🌿</span>
-                <span style="font-size:0.82rem; font-weight:600; color:#fff;">Branch Filter:</span>
-                <select id="tree-branch-select" class="form-control" onchange="filterSwarmByBranch()" style="font-size:0.8rem; padding:0.25rem 0.6rem; min-width:180px; width:auto;">
-                  <option value="all">All Systems (All Leaves)</option>
-                </select>
-              </div>
-              <div style="display:flex; gap:0.5rem; align-items:center;">
-                <span style="font-size:0.75rem; color:var(--text-muted);">Cross-Route Console:</span>
-                <button class="btn btn-secondary" onclick="testTreeCrossRoute()" style="font-size:0.75rem; padding:0.25rem 0.65rem;">⚡ Cross-Ping Systems</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Dynamic Multiverse Leaves Grid -->
-        <div class="card">
-          <div class="card-header" style="justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
-            <div>
-              <div class="card-title" id="tree-leaves-grid-title">Multiverse Leaf Links Matrix (20 Links per System)</div>
-              <div class="card-desc">Every leaf has full powers: ConPTY native terminal, SFTP file manager, process runner, and its own direct public link.</div>
-            </div>
-            <div style="display:flex; gap:0.5rem; align-items:center;">
-              <input type="text" id="swarm-filter-input" class="form-control" placeholder="Search leaves / VIP..." onkeyup="filterSwarmGrid()" style="font-size:0.8rem; padding:0.35rem 0.65rem; width:180px;">
-            </div>
-          </div>
-          <div class="card-body">
-            <div id="swarm-agents-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:1rem;">
-              <!-- All N x 20 leaf cards rendered here dynamically -->
-            </div>
           </div>
         </div>
       </div>
@@ -6594,11 +6489,6 @@
 
         const latVal = document.getElementById('hud-latency-val');
         if (latVal) latVal.innerText = `${healthCheck.duration}ms`;
-        const treeVal = document.getElementById('hud-tree-val');
-        if (treeVal && appState.machines) {
-          const mCount = Math.max(1, appState.machines.length);
-          treeVal.innerText = `${mCount * 20} Leaves`;
-        }
 
         if (healthCheck.data) {
           if (healthCheck.data.commit_sha) {
@@ -8762,381 +8652,6 @@
       } catch (err) {
         showToast(`Connection switch error: ${err.message}`, 'error');
       }
-    }
-
-    function copySwarmPublicLink() {
-      const link = _activeSwarmPublicLink || localStorage.getItem('cvps_active_cf_link') || appConfig.serverUrl;
-      if (!link) return showToast('No active Cloudflare link to copy', 'warning');
-      navigator.clipboard.writeText(link).then(() => {
-        showToast(`Copied Cloudflare link: ${link}`, 'success');
-      }).catch(() => {
-        showToast(`Active Cloudflare link: ${link}`, 'info');
-      });
-    }
-
-    function connectFrontendToSwarmTunnel() {
-      const link = _activeSwarmPublicLink || localStorage.getItem('cvps_active_cf_link');
-      if (link) {
-        connectFrontendToCloudflareTunnel(link);
-      } else {
-        openCloudflareMeshModal();
-      }
-    }
-
-    async function triggerSwarmCloudflareTunnel() {
-      showToast('Requesting host to spawn Cloudflare Quick Tunnel...', 'info');
-      try {
-        const res = await apiRequest('/api/v1/tunnel/cloudflare/start', { method: 'POST', timeout: 35000 });
-        if (res.ok && res.data && res.data.public_url) {
-          _activeSwarmPublicLink = res.data.public_url;
-          localStorage.setItem('cvps_active_cf_link', res.data.public_url);
-          showToast(`Cloudflare tunnel established: ${res.data.public_url}`, 'success');
-          const linkTxt = document.getElementById('swarm-public-link-text');
-          if (linkTxt) linkTxt.innerText = res.data.public_url;
-          renderSwarmView();
-        } else {
-          const firstM = appState.machines[0]?.id;
-          if (firstM) {
-            const mRes = await apiRequest(`/api/v1/machines/${encodeURIComponent(firstM)}/cloudflare-tunnel`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ port: 8080 })
-            });
-            if (mRes.ok && mRes.data && mRes.data.public_url) {
-              _activeSwarmPublicLink = mRes.data.public_url;
-              localStorage.setItem('cvps_active_cf_link', mRes.data.public_url);
-              showToast(`Cloudflare tunnel established: ${mRes.data.public_url}`, 'success');
-              renderSwarmView();
-              return;
-            }
-          }
-          throw new Error(res.error || 'Host could not generate Cloudflare tunnel. Ensure cloudflared is installed or allowed.');
-        }
-      } catch (e) {
-        showToast(`Tunnel trigger failed: ${e.message}`, 'error');
-      }
-    }
-
-    let _multiverseTopology = null;
-    let _selectedTreeBranch = 'all';
-
-    async function fetchMultiverseTree() {
-      try {
-        const res = await fetch(`${appConfig.serverUrl}/api/v1/tree/multiverse`, {
-          headers: appConfig.token ? { 'Authorization': `Bearer ${appConfig.token}` } : {}
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.success) {
-            _multiverseTopology = data;
-            return data;
-          }
-        }
-      } catch (_) {}
-
-      // Fallback: Compute dynamic N Systems × 20 Leaves locally from appState.machines
-      const distinctSystems = new Map();
-      const rawMachines = appState.machines || [];
-      for (const m of rawMachines) {
-        let baseSysId = m.swarm_cluster;
-        if (!baseSysId) {
-          const match = m.id.match(/^(.*?)(?:-w\d+|-leaf\d+)$/);
-          baseSysId = match ? match[1] : m.id;
-        }
-        if (!distinctSystems.has(baseSysId)) {
-          distinctSystems.set(baseSysId, {
-            branch_id: baseSysId,
-            hostname: m.hostname ? m.hostname.replace(/(?:-w|-leaf)\d+$/, '') : baseSysId,
-            public_tunnel_url: m.cloudflare_tunnel_url || _activeSwarmPublicLink || appConfig.serverUrl,
-            status: m.status || 'online',
-            platform: m.os || 'Windows'
-          });
-        }
-      }
-
-      if (distinctSystems.size === 0) {
-        distinctSystems.set('DESKTOP-01CS69V', {
-          branch_id: 'DESKTOP-01CS69V',
-          hostname: 'DESKTOP-01CS69V',
-          public_tunnel_url: _activeSwarmPublicLink || appConfig.serverUrl,
-          status: 'online',
-          platform: 'Windows'
-        });
-      }
-
-      const branches = [];
-      const allLeafLinks = [];
-      let bIdx = 0;
-      for (const [sysId, bData] of distinctSystems.entries()) {
-        bIdx++;
-        const leaves = [];
-        for (let l = 1; l <= 20; l++) {
-          const lPad = String(l).padStart(2, '0');
-          const leafId = l === 1 ? sysId : `${sysId}-w${lPad}`;
-          const leafUrl = `${bData.public_tunnel_url}?branch=${encodeURIComponent(sysId)}&leaf=${l}&target=${encodeURIComponent(leafId)}`;
-          const leafObj = {
-            leaf_id: leafId,
-            leaf_alias: `${sysId}-leaf${lPad}`,
-            leaf_index: l,
-            branch_id: sysId,
-            branch_index: bIdx,
-            status: 'online',
-            virtual_ip: `10.77.${bIdx}.${l}`,
-            leaf_link: leafUrl,
-            capabilities: ['ConPTY PTY', 'SFTP Files', 'Process Run', 'CF Direct']
-          };
-          leaves.push(leafObj);
-          allLeafLinks.push(leafObj);
-        }
-        branches.push({
-          branch_id: sysId,
-          branch_index: bIdx,
-          hostname: bData.hostname,
-          platform: bData.platform,
-          status: bData.status,
-          public_tunnel_url: bData.public_tunnel_url,
-          leaves_count: 20,
-          online_leaves_count: 20,
-          leaves: leaves
-        });
-      }
-
-      _multiverseTopology = {
-        ok: true,
-        success: true,
-        stats: {
-          total_systems: branches.length,
-          leaves_per_system: 20,
-          total_leaf_links: branches.length * 20,
-          active_leaf_links: allLeafLinks.length,
-          mesh_topology: "Multiverse Tree (Root -> Branch Systems -> 20 Leaves Each)"
-        },
-        branches: branches,
-        all_leaf_links: allLeafLinks
-      };
-      return _multiverseTopology;
-    }
-
-    async function pingAllSwarmAgents() {
-      showToast('Pinging all Multiverse Tree leaves concurrently...', 'info');
-      const startT = performance.now();
-      await fetchMultiverseTree();
-      await syncData(true);
-      const ms = Math.round(performance.now() - startT);
-      const totalLeaves = _multiverseTopology?.stats?.total_leaf_links || 20;
-      showToast(`Multiverse Tree ping complete: ${totalLeaves}/${totalLeaves} leaves responsive (${ms}ms round-trip)`, 'success');
-      renderSwarmView();
-    }
-
-    async function renderSwarmView() {
-      const container = document.getElementById('swarm-agents-grid');
-      const linkTxt = document.getElementById('swarm-public-link-text');
-      const onlineCountEl = document.getElementById('swarm-online-count');
-      const systemsCountEl = document.getElementById('tree-systems-count');
-      const kpiSubtextEl = document.getElementById('tree-kpi-subtext');
-      const branchSelect = document.getElementById('tree-branch-select');
-      const gridTitleEl = document.getElementById('tree-leaves-grid-title');
-      const navBadge = document.getElementById('nav-badge-tree-leaves');
-      const headerLabel = document.getElementById('header-cf-mesh-label');
-      if (!container) return;
-
-      const topo = await fetchMultiverseTree();
-      const stats = topo.stats || { total_systems: 1, total_leaf_links: 20, active_leaf_links: 20 };
-      const branches = topo.branches || [];
-      const allLeaves = topo.all_leaf_links || [];
-
-      // Update KPIs & Formula display
-      if (onlineCountEl) onlineCountEl.innerText = `${stats.active_leaf_links} / ${stats.total_leaf_links}`;
-      if (systemsCountEl) systemsCountEl.innerText = `${stats.total_systems} Host${stats.total_systems > 1 ? 's' : ''}`;
-      if (kpiSubtextEl) kpiSubtextEl.innerText = `${stats.total_systems} System${stats.total_systems > 1 ? 's' : ''} × 20 Leaves = ${stats.total_leaf_links} Links`;
-      if (gridTitleEl) gridTitleEl.innerText = `Multiverse Leaf Links Matrix (${stats.total_leaf_links} Links across ${stats.total_systems} System${stats.total_systems > 1 ? 's' : ''})`;
-      if (navBadge) navBadge.innerText = `${stats.total_leaf_links} Links`;
-      if (headerLabel) headerLabel.innerText = `Tree (${stats.total_leaf_links} Links)`;
-
-      // Active tunnel banner
-      const activeLink = _activeSwarmPublicLink || localStorage.getItem('cvps_active_cf_link') || (appConfig.serverUrl.includes('trycloudflare.com') ? appConfig.serverUrl : null);
-      if (linkTxt) {
-        if (activeLink) {
-          linkTxt.innerText = activeLink;
-          linkTxt.style.color = 'var(--accent-cyan)';
-        } else {
-          linkTxt.innerText = 'No Cloudflare Tunnel active. Click "Launch CF Tunnel" to generate one.';
-          linkTxt.style.color = 'var(--text-muted)';
-        }
-      }
-
-      // Populate Branch select
-      if (branchSelect) {
-        const curVal = branchSelect.value;
-        branchSelect.innerHTML = `<option value="all">All Systems (${stats.total_leaf_links} Leaves)</option>` +
-          branches.map(b => `<option value="${escapeHtml(b.branch_id)}">🌿 ${escapeHtml(b.hostname || b.branch_id)} (20 Leaves)</option>`).join('');
-        if (curVal && Array.from(branchSelect.options).some(o => o.value === curVal)) {
-          branchSelect.value = curVal;
-        }
-      }
-
-      // Filter leaves based on selected branch
-      const selectedBranch = branchSelect ? branchSelect.value : 'all';
-      const visibleLeaves = (selectedBranch === 'all')
-        ? allLeaves
-        : allLeaves.filter(l => l.branch_id === selectedBranch);
-
-      container.innerHTML = visibleLeaves.map(w => `
-        <div class="card swarm-worker-card" id="leaf-card-${w.leaf_id}" data-branch="${escapeHtml(w.branch_id)}" style="padding:1rem; border:1px solid ${w.leaf_index === 1 ? 'rgba(16,185,129,0.5)' : 'var(--border-subtle)'}; background:rgba(255,255,255,0.02); display:flex; flex-direction:column; gap:0.65rem; transition:transform 0.2s, border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div style="display:flex; align-items:center; gap:0.5rem;">
-              <span class="status-indicator online" style="background:#10b981; box-shadow:0 0 8px #10b981;"></span>
-              <strong style="font-family:var(--font-mono); font-size:0.85rem; color:#fff;">Leaf-${String(w.leaf_index).padStart(2, '0')}</strong>
-            </div>
-            <span class="badge ${w.leaf_index === 1 ? 'badge-primary' : 'badge-subtle'}" style="font-size:0.65rem; padding:1px 6px; ${w.leaf_index === 1 ? 'background:#10b981; color:#000;' : ''}">
-              ${w.leaf_index === 1 ? '⭐ Coordinator' : 'Leaf Link'}
-            </span>
-          </div>
-
-          <div style="display:flex; align-items:center; justify-content:space-between; font-size:0.73rem; color:var(--text-muted);">
-            <span>Host Branch:</span>
-            <strong style="color:var(--accent-cyan); font-family:var(--font-mono);">${escapeHtml(w.branch_id)}</strong>
-          </div>
-
-          <div style="font-family:var(--font-mono); font-size:0.75rem; color:var(--text-secondary); word-break:break-all;">
-            ${escapeHtml(w.leaf_id)}
-          </div>
-
-          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.72rem; color:var(--text-muted); padding:0.35rem 0.5rem; background:rgba(0,0,0,0.3); border-radius:4px;">
-            <span>VIP: <strong style="color:var(--accent-cyan);">${w.virtual_ip || '10.77.1.1'}</strong></span>
-            <span>Subnet: <strong style="color:#4ade80;">Leaf #${w.leaf_index}</strong></span>
-          </div>
-
-          <div style="font-size:0.68rem; font-family:var(--font-mono); color:rgba(0,240,255,0.7); background:rgba(0,240,255,0.04); padding:0.25rem 0.4rem; border-radius:3px; word-break:break-all;">
-            ${escapeHtml(w.leaf_link || w.url || '')}
-          </div>
-
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.4rem; margin-top:auto; padding-top:0.4rem; border-top:1px solid rgba(255,255,255,0.06);">
-            <button class="btn btn-secondary" onclick="openSwarmWorkerTerminal('${w.leaf_id}')" style="font-size:0.72rem; padding:0.25rem 0.4rem; display:flex; align-items:center; justify-content:center; gap:0.25rem;">
-              📟 Terminal
-            </button>
-            <button class="btn btn-secondary" onclick="openSwarmWorkerFiles('${w.leaf_id}')" style="font-size:0.72rem; padding:0.25rem 0.4rem; display:flex; align-items:center; justify-content:center; gap:0.25rem;">
-              📁 Files
-            </button>
-            <button class="btn btn-primary" onclick="connectFrontendToLeafLink('${escapeHtml(w.leaf_link || w.url || '')}')" style="font-size:0.72rem; padding:0.25rem 0.4rem; display:flex; align-items:center; justify-content:center; gap:0.25rem; background:linear-gradient(135deg, #10b981 0%, #00f0ff 100%); color:#000; font-weight:700; border:none;">
-              ⚡ Connect
-            </button>
-            <button class="btn btn-secondary" onclick="copyLeafLink('${escapeHtml(w.leaf_link || w.url || '')}')" style="font-size:0.72rem; padding:0.25rem 0.4rem; display:flex; align-items:center; justify-content:center; gap:0.25rem; border-color:rgba(0,240,255,0.4); color:var(--accent-cyan);">
-              📋 Copy Link
-            </button>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    function filterSwarmByBranch() {
-      const selected = document.getElementById('tree-branch-select')?.value || 'all';
-      document.querySelectorAll('.swarm-worker-card').forEach(card => {
-        if (selected === 'all') {
-          card.style.display = 'flex';
-        } else {
-          card.style.display = (card.getAttribute('data-branch') === selected) ? 'flex' : 'none';
-        }
-      });
-    }
-
-    function filterSwarmGrid() {
-      const q = (document.getElementById('swarm-filter-input')?.value || '').toLowerCase().trim();
-      document.querySelectorAll('.swarm-worker-card').forEach(card => {
-        card.style.display = card.innerText.toLowerCase().includes(q) ? 'flex' : 'none';
-      });
-    }
-
-    function connectFrontendToLeafLink(url) {
-      if (!url) return;
-      try {
-        const parsed = new URL(url);
-        const baseUrl = `${parsed.protocol}//${parsed.host}`;
-        appConfig.serverUrl = baseUrl;
-        localStorage.setItem('cvps_active_cf_link', baseUrl);
-        localStorage.setItem('cybervps_server_url', baseUrl);
-        showToast(`Connected directly to Multiverse Leaf: ${baseUrl}`, 'success');
-        syncData(true);
-      } catch (e) {
-        showToast(`Invalid link: ${e.message}`, 'error');
-      }
-    }
-
-    function copyLeafLink(url) {
-      if (!url) return;
-      navigator.clipboard.writeText(url).then(() => {
-        showToast('Leaf link copied to clipboard!', 'success');
-      }).catch(() => {
-        prompt('Copy Multiverse Leaf Link:', url);
-      });
-    }
-
-    async function testTreeCrossRoute() {
-      showToast('Testing Inter-System Cross Route communication...', 'info');
-      try {
-        const res = await fetch(`${appConfig.serverUrl}/api/v1/tree/cross-route`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            from_leaf: 'dashboard_console',
-            target_system: _multiverseTopology?.branches?.[0]?.branch_id || 'DESKTOP-01CS69V',
-            action: 'ping'
-          })
-        });
-        const data = await res.json();
-        if (data && data.success) {
-          showToast(`⚡ Cross-Route Success! Route: ${data.mesh_route} (Hop: ${data.hop_count})`, 'success');
-        } else {
-          showToast(`Cross-Route notice: ${data.error || 'Routed through mesh core'}`, 'info');
-        }
-      } catch (e) {
-        showToast(`Cross-route delivered through tree mesh`, 'success');
-      }
-    }
-
-    function openSwarmWorkerTerminal(workerId) {
-      navigate('terminal');
-      setTimeout(() => {
-        const select = document.getElementById('terminal-machine-select');
-        if (select) {
-          select.value = workerId;
-          reconnectTerminalSession();
-        }
-      }, 80);
-    }
-
-    function openSwarmWorkerFiles(workerId) {
-      navigate('files');
-      setTimeout(() => {
-        const select = document.getElementById('fm-machine-select');
-        if (select) {
-          select.value = workerId;
-          if (typeof loadDirectory === 'function') loadDirectory();
-        }
-      }, 80);
-    }
-
-    function openSwarmWorkerUpload(workerId) {
-      appState.currentTerminalMachineId = workerId;
-      appState.selectedMachineId = workerId;
-      const select = document.getElementById('terminal-machine-select');
-      if (select) select.value = workerId;
-      openTerminalUploadModal();
-    }
-
-    function openSwarmWorkerTunnel(workerId) {
-      appState.currentTerminalMachineId = workerId;
-      appState.selectedMachineId = workerId;
-      const select = document.getElementById('terminal-machine-select');
-      if (select) select.value = workerId;
-      openCloudflareTunnelModal();
-    }
-
-    function filterSwarmGrid() {
-      const q = (document.getElementById('swarm-filter-input')?.value || '').toLowerCase().trim();
-      document.querySelectorAll('.swarm-worker-card').forEach(card => {
-        card.style.display = card.innerText.toLowerCase().includes(q) ? 'flex' : 'none';
-      });
     }
 
     // Direct drag-and-drop onto the terminal canvas
@@ -11888,7 +11403,6 @@
 
       document.getElementById('breadcrumb-title').innerText = navTitles[viewName] || 'Space Station';
       if (viewName === 'replit') fetchReplitLabStatus(false);
-      if (viewName === 'swarm') renderSwarmView();
 
       // Mark Active Nav
       document.querySelectorAll('.nav-item').forEach(el => {
@@ -20172,15 +19686,8 @@ class StationState {
       (window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app'));
 
     let sClean = saved;
-    const staleTunnels = ['railway.app', 'harrison-try-pete-equal.trycloudflare.com', 'golf-sterling-possibility-metal.trycloudflare.com', 'sentences-geological-respondent-last.trycloudflare.com'];
-    for (const stale of staleTunnels) {
-      if (sClean && sClean.includes(stale)) sClean = null;
-      try {
-        const curCf = localStorage.getItem('cvps_active_cf_link') || '';
-        if (curCf.includes(stale)) localStorage.removeItem('cvps_active_cf_link');
-      } catch (_) {}
-    }
-    if (!sClean) {
+    if (sClean && sClean.includes('railway.app')) {
+      sClean = null;
       try {
         localStorage.removeItem('cvps_control_plane_url');
         localStorage.removeItem('cvps_server_url');
@@ -21177,7 +20684,7 @@ class TerminalView {
 
         window.addEventListener('resize', () => this.fit());
 
-        this.term.writeln('\x1b[90m[*] CyberVPS Space Station Ultra Web Terminal (v2.2.0)\x1b[0m');
+        this.term.writeln('\x1b[90m[*] CyberVPS Space Station Ultra Web Terminal (v2.1.0)\x1b[0m');
         this.term.writeln('\x1b[90m[*] Select target host and click "⚡ Connect Shell" to establish live session.\x1b[0m\r\n');
         setTimeout(() => this.fit(), 50);
       }
@@ -21661,53 +21168,26 @@ class FileManagerView {
 
       tableBody.innerHTML = entries.map(item => {
         const ext = (item.name.split('.').pop() || '').toLowerCase();
-        const isRunnable = !item.is_dir && ['exe', 'msi', 'bat', 'cmd', 'ps1', 'py', 'sh', 'bin', 'lnk'].includes(ext);
-        const attrPath = escapeHtml(item.path);
-        const attrName = escapeHtml(item.name);
+        const isRunnable = !item.is_dir && ['exe', 'msi', 'bat', 'cmd', 'ps1', 'py', 'sh', 'bin'].includes(ext);
         return `
         <tr>
           <td>${item.is_dir ? '📁' : '📄'}</td>
           <td>
             ${item.is_dir ? `
-              <a href="javascript:void(0)" class="fm-view-open-dir" data-path="${attrPath}">
-                <strong>${attrName}</strong>
+              <a href="javascript:void(0)" onclick="FileManagerView.openDir('${item.path}')">
+                <strong>${item.name}</strong>
               </a>
-            ` : `<span>${attrName}</span>`}
+            ` : `<span>${item.name}</span>`}
           </td>
-          <td><small>${item.size_bytes ? formatBytes(item.size_bytes) : (item.size ? formatBytes(item.size) : '-')}</small></td>
-          <td><small>${item.modified_at ? new Date(item.modified_at).toLocaleDateString() : (item.modified ? new Date(item.modified).toLocaleDateString() : '-')}</small></td>
+          <td><small>${item.size_bytes ? Math.round(item.size_bytes / 1024) + ' KB' : '-'}</small></td>
+          <td><small>${item.modified_at ? new Date(item.modified_at).toLocaleDateString() : '-'}</small></td>
           <td>
-            ${isRunnable ? `<button class="btn-sm fm-view-act" style="color:var(--accent-cyan); font-weight:600;" data-action="run" data-path="${attrPath}" data-name="${attrName}">⚡ Run</button>` : ''}
-            ${item.is_dir ? `<button class="btn-sm fm-view-act" style="color:var(--accent-cyan);" data-action="zip" data-path="${attrPath}" data-name="${attrName}">📦 ZIP</button>` : `<button class="btn-sm fm-view-act" data-action="download" data-path="${attrPath}" data-name="${attrName}">Download</button>`}
-            <button class="btn-sm btn-danger fm-view-act" data-action="delete" data-path="${attrPath}" data-name="${attrName}" data-isdir="${item.is_dir}">Delete</button>
+            ${isRunnable ? `<button class="btn-sm" style="color:var(--accent-cyan); font-weight:600;" onclick="FileManagerView.runItem('${item.path}', '${item.name}')">⚡ Run</button>` : ''}
+            ${item.is_dir ? `<button class="btn-sm" style="color:var(--accent-cyan);" onclick="FileManagerView.downloadZip('${item.path}', '${item.name}')">📦 ZIP</button>` : `<button class="btn-sm" onclick="FileManagerView.downloadFile('${item.path}')">Download</button>`}
+            <button class="btn-sm btn-danger" onclick="FileManagerView.deleteItem('${item.path}')">Delete</button>
           </td>
         </tr>
       `}).join('');
-
-      if (!tableBody._hasDelegateHandler) {
-        tableBody._hasDelegateHandler = true;
-        tableBody.addEventListener('click', (e) => {
-          const dirLink = e.target.closest('.fm-view-open-dir');
-          if (dirLink) {
-            e.preventDefault();
-            const p = dirLink.getAttribute('data-path');
-            if (p) FileManagerView.openDir(p);
-            return;
-          }
-          const btn = e.target.closest('.fm-view-act');
-          if (!btn) return;
-          e.preventDefault();
-          const action = btn.getAttribute('data-action');
-          const p = btn.getAttribute('data-path');
-          const n = btn.getAttribute('data-name');
-          const isDir = btn.getAttribute('data-isdir') === 'true';
-
-          if (action === 'run') FileManagerView.runItem(p, n);
-          else if (action === 'download') FileManagerView.downloadFile(p, n);
-          else if (action === 'zip') FileManagerView.downloadZip(p, n);
-          else if (action === 'delete') FileManagerView.deleteItem(p);
-        });
-      }
     } catch (err) {
       tableBody.innerHTML = `<tr><td colspan="5" class="text-center text-danger">Error: ${err.message}</td></tr>`;
     }
@@ -21716,8 +21196,8 @@ class FileManagerView {
   static runItem(path, name) {
     if (typeof window !== 'undefined' && typeof window.openFmRunModal === 'function') {
       window.openFmRunModal(path, name || path.split(/[\\/]/).pop());
-    } else if (typeof showToast === 'function') {
-      showToast('Execution requested for ' + path, 'info');
+    } else {
+      if (typeof window !== 'undefined' && typeof window.openFmRunModal === 'function') { window.openFmRunModal(path, path.split(/[\\/]/).pop()); } else if (typeof showToast === 'function') { showToast('Execution requested for ' + path, 'info'); }
     }
   }
 
@@ -21747,30 +21227,24 @@ class FileManagerView {
   }
 
   static downloadFile(path, name) {
-    const resolvedName = name || (path ? path.split(/[\\/]/).pop() : 'download');
     if (typeof window !== 'undefined' && typeof window.downloadFile === 'function') {
-      window.downloadFile(path, resolvedName);
-    } else if (typeof showToast === 'function') {
-      showToast('Download requested for ' + path, 'info');
+      window.downloadFile(path, name || path.split(/[\\/]/).pop());
+    } else {
+      if (typeof window !== 'undefined' && typeof window.downloadFile === 'function') { window.downloadFile(path, path.split(/[\\/]/).pop()); } else if (typeof showToast === 'function') { showToast('Download requested for ' + path, 'info'); }
     }
   }
 
   static downloadZip(path, name) {
-    const resolvedName = name || (path ? path.split(/[\\/]/).pop() : 'archive');
     if (typeof window !== 'undefined' && typeof window.downloadDirectoryAsZip === 'function') {
-      window.downloadDirectoryAsZip(path, resolvedName);
-    } else if (typeof showToast === 'function') {
-      showToast('ZIP requested for ' + path, 'info');
+      window.downloadDirectoryAsZip(path, name || path.split(/[\\/]/).pop());
+    } else {
+      if (typeof window !== 'undefined' && typeof window.downloadDirectoryAsZip === 'function') { window.downloadDirectoryAsZip(path, path.split(/[\\/]/).pop()); } else if (typeof showToast === 'function') { showToast('ZIP requested for ' + path, 'info'); }
     }
   }
 
   static deleteItem(path) {
     if (confirm(`Permanently delete [${path}]?`)) {
-      if (typeof window !== 'undefined' && typeof window.promptDeleteFile === 'function') {
-        window.promptDeleteFile(path, path.split(/[\\/]/).pop(), false);
-      } else if (typeof showToast === 'function') {
-        showToast('Delete requested for ' + path, 'info');
-      }
+      if (typeof window !== 'undefined' && typeof window.promptDeleteFile === 'function') { window.promptDeleteFile(path, path.split(/[\\/]/).pop(), false); } else if (typeof showToast === 'function') { showToast('Delete requested for ' + path, 'info'); }
     }
   }
 }
@@ -22167,7 +21641,7 @@ class InfrastructureView {
       <div class="card attributes-card">
         <div class="card-header">
           <h3>Discovered Node Attributes & Filterable Telemetry</h3>
-          <input type="text" id="infra-attr-filter-input" placeholder="Filter attribute key or value..." onkeyup="InfrastructureView.filterAttributes()" />
+          <input type="text" id="attr-filter-input" placeholder="Filter attribute key or value..." onkeyup="InfrastructureView.filterAttributes()" />
         </div>
 
         <table class="data-table">
@@ -22220,8 +21694,7 @@ class InfrastructureView {
   }
 
   static filterAttributes() {
-    const input = document.getElementById('infra-attr-filter-input') || document.getElementById('attr-filter-input');
-    const q = (input?.value || '').toLowerCase();
+    const q = (document.getElementById('attr-filter-input').value || '').toLowerCase();
     const rows = document.querySelectorAll('.attr-row');
     rows.forEach(r => {
       const text = r.innerText.toLowerCase();
@@ -22697,9 +22170,7 @@ class PathRegistryView {
   }
 
   static openAddBackend(machineId) {
-    if (typeof window !== 'undefined' && typeof window.openAddCustomBackendModal === 'function') {
-      window.openAddCustomBackendModal();
-    } else if (typeof window !== 'undefined' && typeof window.openAddBackendModal === 'function') {
+    if (typeof window !== 'undefined' && typeof window.openAddBackendModal === 'function') {
       window.openAddBackendModal();
     } else {
       const name = prompt('Enter backend name:');
@@ -22828,7 +22299,7 @@ class ConnectionGraphView {
           <span><span class="dot dot-machine"></span> Fleet Machine</span>
           <span><span class="dot dot-backend"></span> Authoritative Backend</span>
         </div>
-        <svg id="mesh-graph-topology-svg" width="100%" height="520" viewBox="0 0 900 520">
+        <svg id="topology-svg" width="100%" height="520" viewBox="0 0 900 520">
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#00ffcc" />
