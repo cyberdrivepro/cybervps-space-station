@@ -1,7 +1,6 @@
 {
   "port": 8080,
-  "public_url": "https://resumes-creative-missions-andrea.trycloudflare.com",
-  "updated_at": "2026-11-21T04:10:04.947Z",
-  "provider": "cloudflare",
-  "pairing_key": "cybervps_pair_station_2026"
+  "public_url": "http://127.0.0.1:8080",
+  "provider": "localhost",
+  "updated_at": "2026-12-16T17:36:00Z"
 }

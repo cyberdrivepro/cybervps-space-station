@@ -6128,10 +6128,10 @@
       return url;
     }
 
-    const defaultLiveTunnelFallback = 'https://templates-tract-notes-shopping.trycloudflare.com';
+    const defaultLiveTunnelFallback = '';
     const defaultMeshFallback = 'http://127.0.0.1:8080';
     const isStaticHost = window.location.hostname.endsWith('github.io');
-    const defaultOrigin = isStaticHost ? (localStorage.getItem('cvps_active_cf_link') || defaultLiveTunnelFallback) : (window.location.origin.startsWith('http') ? window.location.origin : defaultMeshFallback);
+    const defaultOrigin = isStaticHost ? (localStorage.getItem('cvps_active_cf_link') || defaultMeshFallback) : (window.location.origin.startsWith('http') ? window.location.origin : defaultMeshFallback);
 
     function getActiveBaseUrl() {
       const norm = normalizeServerUrl(appConfig && appConfig.serverUrl);
@@ -6142,10 +6142,7 @@
       if (cachedCf && (cachedCf.includes('trycloudflare.com') || cachedCf.startsWith('https://'))) {
         return cachedCf.replace(/\/+$/, '');
       }
-      if (isStaticHost) {
-        return defaultLiveTunnelFallback;
-      }
-      if (window.location.origin.startsWith('http')) {
+      if (window.location.origin.startsWith('http') && !isStaticHost) {
         return window.location.origin;
       }
       return defaultMeshFallback;
@@ -6164,6 +6161,8 @@
     // Automatically purge dead/stale cloudflare tunnels and dead platforms from previous sessions
     const staleTunnels = [
       'railway.app',
+      'templates-tract-notes-shopping.trycloudflare.com',
+      'resumes-creative-missions-andrea.trycloudflare.com',
       'harrison-try-pete-equal.trycloudflare.com',
       'golf-sterling-possibility-metal.trycloudflare.com',
       'sentences-geological-respondent-last.trycloudflare.com',
@@ -6197,9 +6196,10 @@
     }
     const isLoopbackTarget = savedUrl && (savedUrl.includes('localhost') || savedUrl.includes('127.0.0.1'));
     if (isStaticHost && !paramBackend) {
-      // On static GitHub Pages without explicit query parameter, prefer known active live tunnel fallback over stale ephemeral tunnel strings
-      if (!savedUrl || isLoopbackTarget || (savedUrl.includes('trycloudflare.com') && savedUrl !== defaultLiveTunnelFallback)) {
-        savedUrl = defaultLiveTunnelFallback;
+      // On static GitHub Pages without explicit query parameter, upgrade loopback only if a live verified HTTPS link is cached
+      const liveCachedCf = localStorage.getItem('cvps_active_cf_link');
+      if (isLoopbackTarget && liveCachedCf && liveCachedCf.startsWith('https://')) {
+        savedUrl = liveCachedCf;
       }
     }
     if (window.location.protocol === 'https:' && savedUrl && savedUrl.startsWith('http://') && !savedUrl.includes('localhost') && !savedUrl.includes('127.0.0.1')) {
@@ -6209,7 +6209,7 @@
       savedUrl = null;
     }
     if (isStaticHost && !savedUrl && !paramBackend) {
-      savedUrl = defaultLiveTunnelFallback;
+      savedUrl = localStorage.getItem('cvps_active_cf_link') || defaultMeshFallback;
     }
 
     let initialPairKey = localStorage.getItem('cvps_pairing_key') || '';
@@ -8935,7 +8935,11 @@
     }
 
     function useCloudflareMeshDefault() {
-      const activeLink = localStorage.getItem('cvps_active_cf_link') || defaultLiveTunnelFallback;
+      const activeLink = localStorage.getItem('cvps_active_cf_link') || '';
+      if (!activeLink) {
+        openCloudflareMeshModal();
+        return;
+      }
       document.getElementById('setting-server-url').value = activeLink;
       updateConnectionModeUI('custom');
       saveSettings();

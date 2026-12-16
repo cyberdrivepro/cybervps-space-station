@@ -1,7 +1,6 @@
 {
-  "public_url": "https://goat-filename-pushing-images.trycloudflare.com",
-  "provider": "cloudflare",
   "port": 8080,
-  "pairing_key": "cybervps_pair_station_2026",
-  "updated_at": "2026-11-21T01:13:56.055Z"
+  "public_url": "http://127.0.0.1:8080",
+  "provider": "localhost",
+  "updated_at": "2026-12-16T17:36:00Z"
 }

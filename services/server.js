@@ -2877,12 +2877,6 @@ const server = http.createServer(async (req, res) => {
     if (tunnelManager.publicUrl && tunnelManager.providerName !== 'localhost') {
       return tunnelManager.publicUrl.replace(/\/+$/, '');
     }
-    try {
-      const cached = tunnelManager.loadCachedPublicTunnelUrl();
-      if (cached && cached.public_url && cached.public_url.startsWith('https://')) {
-        return cached.public_url.replace(/\/+$/, '');
-      }
-    } catch (_) {}
     if (reqHost) {
       const hostProto = fwdProto || (req.connection && req.connection.encrypted ? 'https' : 'http');
       return `${hostProto}://${reqHost}`;

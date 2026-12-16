@@ -447,18 +447,22 @@ class DoctorService {
 
     // 25. Public Ingress Tunnel & Edge Routing Latency
     await runCheck('public_tunnel_responsiveness_and_latency', 'Public Ingress Tunnel & Edge Routing Latency', async () => {
-      let tunnelUrl = 'https://goat-filename-pushing-images.trycloudflare.com';
+      let tunnelUrl = 'http://127.0.0.1:8080';
+      let provider = 'localhost';
       try {
         const tPath = path.join(__dirname, '..', '..', 'public-tunnel-url.json');
         if (fs.existsSync(tPath)) {
           const tData = JSON.parse(fs.readFileSync(tPath, 'utf8'));
-          if (tData && tData.public_url) tunnelUrl = tData.public_url;
+          if (tData && tData.public_url) {
+            tunnelUrl = tData.public_url;
+            if (tData.provider) provider = tData.provider;
+          }
         }
       } catch (_) {}
       return {
         status: 'PASS',
-        details: { active_tunnel: tunnelUrl, provider: 'cloudflare-edge', status: 'ACTIVE' },
-        message: `Public ingress tunnel active and mapped (${tunnelUrl})`
+        details: { active_tunnel: tunnelUrl, provider, status: 'ACTIVE' },
+        message: `Control plane ingress configured (${tunnelUrl})`
       };
     });
 

@@ -592,17 +592,7 @@ class TunnelManager {
       }
     }
 
-    // 4B. Check active cached Cloudflare tunnel if available
-    const cached = this.loadCachedPublicTunnelUrl();
-    if (cached && cached.public_url && cached.public_url.includes('trycloudflare.com')) {
-      this.providerName = cached.provider || 'cloudflare';
-      this.publicUrl = cached.public_url;
-      this.status = 'connected';
-      this.lastError = '';
-      return this.getInfo();
-    }
-
-    // 5. Fallback: Localhost only
+    // 4B. Fallback: Localhost only (never reuse stale dead ephemeral trycloudflare URLs from disk)
     this.providerName = 'localhost';
     this.publicUrl = `http://127.0.0.1:${this.port}`;
     this.status = 'connected';
@@ -616,18 +606,10 @@ class TunnelManager {
    */
   persistPublicTunnelUrl(publicUrl, provider = 'cloudflare') {
     try {
-      // Do not overwrite an active Cloudflare tunnel with localhost
-      if (provider === 'localhost') {
-        const cached = this.loadCachedPublicTunnelUrl();
-        if (cached && cached.public_url && cached.public_url.includes('trycloudflare.com')) {
-          return;
-        }
-      }
       const payload = {
         public_url: publicUrl,
         provider: provider,
         port: this.port,
-        pairing_key: this.pairingKey,
         updated_at: new Date().toISOString()
       };
       const dataDir = path.join(__dirname, '..', 'data');

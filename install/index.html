@@ -1071,6 +1071,11 @@
     }
 
     function getBaseUrl() {
+      const stale = ['railway.app', 'templates-tract-notes-shopping.trycloudflare.com', 'resumes-creative-missions-andrea.trycloudflare.com', 'goat-filename-pushing-images.trycloudflare.com'];
+      try {
+        const cur = localStorage.getItem('cvps_active_cf_link') || '';
+        if (stale.some(s => cur.includes(s))) localStorage.removeItem('cvps_active_cf_link');
+      } catch (_) {}
       const input = document.getElementById('server-url-input');
       if (input && input.value.trim()) {
         return input.value.trim().replace(/\/+$/, '');
@@ -1078,12 +1083,12 @@
       if (window.location.protocol.startsWith('http') && !window.location.hostname.includes('github.io')) {
         return window.location.origin;
       }
-      return localStorage.getItem('cvps_active_cf_link') || 'http://127.0.0.1:8080';
+      return localStorage.getItem('cvps_active_cf_link') || localStorage.getItem('cvps_server_url') || 'http://127.0.0.1:8080';
     }
 
     function getPairingKey() {
       const input = document.getElementById('pairing-key-input');
-      return (input && input.value.trim()) ? input.value.trim() : 'cybervps_pair_station_2026';
+      return (input && input.value.trim()) ? input.value.trim() : (localStorage.getItem('cvps_pairing_key') || '');
     }
 
     function switchTab(type) {
