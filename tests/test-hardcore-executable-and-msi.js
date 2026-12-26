@@ -82,7 +82,11 @@ async function runHardcoreTests() {
       },
       stdio: 'pipe'
     });
-    await wait(2000);
+    for (let i = 0; i < 40; i++) {
+      const h = await request(`${SERVER_URL}/health`).catch(() => null);
+      if (h && h.statusCode === 200) break;
+      await wait(250);
+    }
   }
 
   const testMachineId = 'node_msi_exec_' + Math.random().toString(36).substring(2, 7);

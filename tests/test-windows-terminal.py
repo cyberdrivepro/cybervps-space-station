@@ -39,7 +39,13 @@ session_id = "test_sess_win"
 
 print("[Step 1] Starting terminal session...")
 agent.start_terminal_session(session_id, cols=80, rows=24)
-time.sleep(1.2)
+prompt_wait = time.time()
+while time.time() - prompt_wait < 6.0:
+    time.sleep(0.15)
+    ready_ok = any(e.get("type") == "TerminalReady" for e in events)
+    prompt_ok = any("PS " in e["payload"]["data"] or ">" in e["payload"]["data"] for e in events if e.get("type") == "TerminalOutput")
+    if ready_ok and prompt_ok:
+        break
 
 ready_events = [e for e in events if e.get("type") == "TerminalReady"]
 assert len(ready_events) > 0, "TerminalReady event must be emitted"
@@ -49,11 +55,12 @@ print(f"  ✅ Terminal session started. Backend: {backend}")
 print("\n[Step 2] Testing real output & persistent state...")
 events.clear()
 agent.write_terminal_input(session_id, '$cvpsSecret = 8899\r\n')
+time.sleep(0.15)
 agent.write_terminal_input(session_id, 'Write-Output "SECRET_VAL_$cvpsSecret"\r\n')
 start_w = time.time()
 output_chunks = ""
-while time.time() - start_w < 5.0:
-    time.sleep(0.3)
+while time.time() - start_w < 8.0:
+    time.sleep(0.2)
     output_chunks = "".join(e["payload"]["data"] for e in events if e.get("type") == "TerminalOutput")
     if "SECRET_VAL_8899" in output_chunks:
         break
@@ -65,7 +72,7 @@ events.clear()
 agent.write_terminal_input(session_id, '1..3 | ForEach-Object { Write-Output "LOOP_TICK_$_" }\r\n')
 start_w = time.time()
 loop_output = ""
-while time.time() - start_w < 5.0:
+while time.time() - start_w < 8.0:
     time.sleep(0.3)
     loop_output = "".join(e["payload"]["data"] for e in events if e.get("type") == "TerminalOutput")
     if all(f"LOOP_TICK_{i}" in loop_output for i in (1, 2, 3)):
@@ -79,12 +86,17 @@ print("\n[Step 4] Testing interactive prompt confirmation [Y/N] & sequential com
 events.clear()
 agent.write_terminal_input(session_id, '$ans = Read-Host "AGREE_PROMPT [Y/N]"; Write-Output "ANSWER_WAS_$ans"\r\n')
 start_w = time.time()
-while time.time() - start_w < 4.0:
-    time.sleep(0.2)
-    if any("AGREE_PROMPT" in e["payload"]["data"] for e in events if e.get("type") == "TerminalOutput"):
+while time.time() - start_w < 6.0:
+    time.sleep(0.15)
+    if any("AGREE_PROMPT [Y/N]:" in e["payload"]["data"] for e in events if e.get("type") == "TerminalOutput"):
         break
+time.sleep(0.1)
 agent.write_terminal_input(session_id, "Y\r\n")
-time.sleep(0.4)
+wait_ans = time.time()
+while time.time() - wait_ans < 4.0:
+    time.sleep(0.15)
+    if any("ANSWER_WAS_Y" in e["payload"]["data"] for e in events if e.get("type") == "TerminalOutput"):
+        break
 agent.write_terminal_input(session_id, 'Write-Output "POST_CONFIRM_OK"\r\n')
 
 start_w = time.time()

@@ -12,9 +12,9 @@ namespace CyberVPS.Installer
 {
     class Program
     {
-        const string DEFAULT_SERVER = "https://cybervps-space-station.up.railway.app";
-        const string DEFAULT_TOKEN = "cvps_enroll_master_token";
-        const string INSTALLER_VERSION = "1.0.0";
+        const string DEFAULT_SERVER = "http://127.0.0.1:8080";
+        const string DEFAULT_TOKEN = "";
+        const string INSTALLER_VERSION = "2.3.0";
 
         static string serverUrl = DEFAULT_SERVER;
         static string enrollmentToken = DEFAULT_TOKEN;
@@ -334,10 +334,9 @@ namespace CyberVPS.Installer
                 {
                     string[] mirrors = new string[]
                     {
-                        "https://raw.githubusercontent.com/cyberdrivepro/cybervps-space-station/main/agent/universal-agent.py",
+                        (serverUrl.TrimEnd('/') + "/agent/universal-agent.py"),
                         (serverUrl.TrimEnd('/') + "/api/v1/ota/download/universal-agent.py"),
-                        "https://cybervps-space-station.up.railway.app/api/v1/ota/download/universal-agent.py",
-                        "https://cybervpsbackend4.getvoroa.com/api/v1/ota/download/universal-agent.py"
+                        "https://raw.githubusercontent.com/cyberdrivepro/cybervps-space-station/main/agent/universal-agent.py"
                     };
 
                     foreach (string mirror in mirrors)
@@ -442,8 +441,7 @@ namespace CyberVPS.Installer
                 + string.Format("  \"server_url\": \"{0}\",\r\n", server)
                 + "  \"server_urls\": [\r\n"
                 + string.Format("    \"{0}\",\r\n", server)
-                + "    \"https://cybervpsbackend4.getvoroa.com\",\r\n"
-                + "    \"https://cybervps-space-station.up.railway.app\"\r\n"
+                + "    \"http://127.0.0.1:8080\"\r\n"
                 + "  ],\r\n"
                 + string.Format("  \"token\": \"{0}\",\r\n", token)
                 + string.Format("  \"machine_id\": \"{0}\",\r\n", machineId)
@@ -522,13 +520,16 @@ namespace CyberVPS.Installer
             string[] paths = pathEnv.Split(';');
             foreach (string p in paths)
             {
-                string cand = Path.Combine(p.Trim(), "python.exe");
-                if (File.Exists(cand)) return cand;
+                string trimmed = p.Trim();
+                if (string.IsNullOrEmpty(trimmed) || trimmed.IndexOf("WindowsApps", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                string cand = Path.Combine(trimmed, "python.exe");
+                if (File.Exists(cand) && new FileInfo(cand).Length > 0) return cand;
             }
 
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string[] candDirs = new string[]
             {
+                Path.Combine(localAppData, "Python", "bin", "python.exe"),
                 Path.Combine(localAppData, "Programs", "Python", "Python314", "python.exe"),
                 Path.Combine(localAppData, "Programs", "Python", "Python313", "python.exe"),
                 Path.Combine(localAppData, "Programs", "Python", "Python312", "python.exe"),
@@ -541,7 +542,7 @@ namespace CyberVPS.Installer
 
             foreach (string cand in candDirs)
             {
-                if (File.Exists(cand)) return cand;
+                if (File.Exists(cand) && new FileInfo(cand).Length > 0) return cand;
             }
 
             return "python.exe";

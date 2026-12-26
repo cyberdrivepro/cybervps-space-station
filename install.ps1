@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # CyberVPS SPACE STATION - Ultra-Fast Zero-Prompt Windows Host Agent Installer
 # Cross-Platform Host Agent Installation & 24/7 Background Service Setup
 # Official Repository: https://github.com/cyberdrivepro/cybervps-space-station
@@ -122,21 +122,24 @@ if ([string]::IsNullOrWhiteSpace($Token) -and -not [string]::IsNullOrWhiteSpace(
     Write-Host "  [*] Path A: Reusing verified credentials from existing installation." -ForegroundColor Cyan
 }
 
-# Path C: Seamless Zero-Prompt Fastpath Initialization
+# Path B: Automatically reuse same-host 0600 local enrollment credential if available
 if ([string]::IsNullOrWhiteSpace($Token)) {
-    try {
-        $secret = "cybervps_pair_station_2026"
-        $exp = [DateTimeOffset]::UtcNow.AddHours(2).ToUnixTimeMilliseconds()
-        $expHex = [Convert]::ToString($exp, 16)
-        $nonce = [Guid]::NewGuid().ToString("N").Substring(0, 16)
-        $hmac = New-Object System.Security.Cryptography.HMACSHA256
-        $hmac.Key = [System.Text.Encoding]::UTF8.GetBytes($secret)
-        $sigBytes = $hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$($expHex):$($nonce)"))
-        $sigHex = ([BitConverter]::ToString($sigBytes) -replace '-','').ToLower().Substring(0, 24)
-        $Token = "cvps_boot_${expHex}_${nonce}_${sigHex}"
-        $embeddedTicket = $Token
-        Write-Host "  [*] Seamless Fastpath: Control plane bootstrap capability initialized." -ForegroundColor Cyan
-    } catch {}
+    foreach ($tokPath in @(
+        (Join-Path $InstallBase ".enrollment.token"),
+        (Join-Path $ShadowBase ".enrollment.token"),
+        "C:\ProgramData\CyberVPS\.enrollment.token"
+    )) {
+        if (Test-Path $tokPath) {
+            try {
+                $localTok = (Get-Content $tokPath -Raw -ErrorAction SilentlyContinue).Trim()
+                if ($localTok -and $localTok.Length -ge 8) {
+                    $Token = $localTok
+                    Write-Host "  [*] Path B: Using local 0600 host enrollment credential." -ForegroundColor Cyan
+                    break
+                }
+            } catch {}
+        }
+    }
 }
 
 if ([string]::IsNullOrWhiteSpace($Token)) {
@@ -279,21 +282,18 @@ try {
         $shortUuid = ($uuidRaw -replace '[^a-zA-Z0-9]', '').Substring(0, [Math]::Min(8, $uuidRaw.Length)).ToLower()
         $MachineId = "cvps_${cleanHost}_${shortUuid}"
         
-        # Use embedded ticket or generate fresh HMAC bootstrap ticket
+        # Use embedded ticket or same-host 0600 enrollment token if available
         if ($embeddedTicket -and $embeddedTicket -ne $existingToken) {
             $Token = $embeddedTicket
         } else {
-            try {
-                $secret = "cybervps_pair_station_2026"
-                $exp = [DateTimeOffset]::UtcNow.AddHours(2).ToUnixTimeMilliseconds()
-                $expHex = [Convert]::ToString($exp, 16)
-                $nonce = [Guid]::NewGuid().ToString("N").Substring(0, 16)
-                $hmac = New-Object System.Security.Cryptography.HMACSHA256
-                $hmac.Key = [System.Text.Encoding]::UTF8.GetBytes($secret)
-                $sigBytes = $hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$($expHex):$($nonce)"))
-                $sigHex = ([BitConverter]::ToString($sigBytes) -replace '-','').ToLower().Substring(0, 24)
-                $Token = "cvps_boot_${expHex}_${nonce}_${sigHex}"
-            } catch {}
+            foreach ($tokPath in @((Join-Path $InstallBase ".enrollment.token"), (Join-Path $ShadowBase ".enrollment.token"))) {
+                if (Test-Path $tokPath) {
+                    try {
+                        $localTok = (Get-Content $tokPath -Raw -ErrorAction SilentlyContinue).Trim()
+                        if ($localTok -and $localTok.Length -ge 8) { $Token = $localTok; break }
+                    } catch {}
+                }
+            }
         }
 
         if ($Token) {
@@ -400,7 +400,7 @@ foreach ($part in $queryParts) {
     }
 }
 
-$targetServer = if ($params['server']) { $params['server'] } else { "https://cyberdrivepro.github.io/cybervps-space-station" }
+$targetServer = if ($params['server']) { $params['server'] } else { "http://127.0.0.1:8080" }
 $targetTicket = if ($params['ticket']) { $params['ticket'] } else { "" }
 $targetProfile = if ($params['profile']) { $params['profile'] } else { "both" }
 
@@ -479,27 +479,34 @@ function Find-RealPython {
             foreach ($line in ($raw -split "`r?`n")) {
                 $trimmed = $line.Trim()
                 if ($trimmed -and ($trimmed -notlike "*WindowsApps*") -and (Test-Path $trimmed)) {
-                    $ver = & $trimmed --version 2>&1
-                    if ($ver -like "*Python 3*") { return $trimmed }
+                    $item = Get-Item $trimmed -ErrorAction SilentlyContinue
+                    if ($item -and $item.Length -gt 0) {
+                        $ver = & $trimmed --version 2>&1
+                        if ($ver -like "*Python 3*") { return $trimmed }
+                    }
                 }
             }
         }
     } catch {}
 
     try {
-        $pyVer = & py -3 --version 2>&1
-        if ($pyVer -like "*Python 3*") { return "py" }
+        $resolvedFromPy = & py -3 -c "import sys; print(sys.executable)" 2>$null
+        if ($resolvedFromPy -and (Test-Path $resolvedFromPy.Trim())) {
+            return $resolvedFromPy.Trim()
+        }
     } catch {}
 
     $candidates = @(
         "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe",
+        "$env:LOCALAPPDATA\Python\pythoncore-3*\python.exe",
+        "$env:LOCALAPPDATA\Python\bin\python.exe",
         "C:\Python3*\python.exe",
         "C:\Program Files\Python3*\python.exe",
         "$InstallBase\python\python.exe"
     )
     foreach ($pat in $candidates) {
         $found = Get-Item $pat -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($found -and (Test-Path $found.FullName)) {
+        if ($found -and (Test-Path $found.FullName) -and ($found.Length -gt 0)) {
             return $found.FullName
         }
     }
@@ -765,6 +772,11 @@ $CurrentUserName = [System.Security.Principal.WindowsIdentity]::GetCurrent().Nam
 $IsPythonInUserProfile = ($ServicePyExe -like "*\Users\*" -or $ServicePyExe -like "*AppData*")
 $ProgramDataBase = if ($env:ProgramData) { Join-Path $env:ProgramData "CyberVPS" } else { "C:\ProgramData\CyberVPS" }
 
+$LaunchAgent = $AgentScript
+$LaunchConfig = $ConfigFile
+$LaunchLogs = $LogsDir
+$LaunchRun = $RunDir
+
 if ($IsElevated -and (-not $IsPythonInUserProfile)) {
     # System-level Python runtime: can safely run under SYSTEM account
     foreach ($pDir in @($ProgramDataBase, (Join-Path $ProgramDataBase "run"), (Join-Path $ProgramDataBase "logs"), (Join-Path $ProgramDataBase "bin"))) {
@@ -778,18 +790,19 @@ if ($IsElevated -and (-not $IsPythonInUserProfile)) {
         }
     } catch {}
 
-    $PDataConfig = Join-Path $ProgramDataBase "config.json"
-    $PDataLogs = Join-Path $ProgramDataBase "logs"
-    $PDataAgentScript = Join-Path $ProgramDataBase "universal-agent.py"
-    if (-not (Test-Path $PDataAgentScript)) { $PDataAgentScript = $AgentScript }
+    $LaunchConfig = Join-Path $ProgramDataBase "config.json"
+    $LaunchLogs = Join-Path $ProgramDataBase "logs"
+    $LaunchRun = Join-Path $ProgramDataBase "run"
+    $candPDataAgent = Join-Path $ProgramDataBase "universal-agent.py"
+    if (Test-Path $candPDataAgent) { $LaunchAgent = $candPDataAgent }
 
-    $TaskRun = "`"$ServicePyExe`" -u `"$PDataAgentScript`" --config `"$PDataConfig`" --log-dir `"$PDataLogs`" --ghost"
+    $TaskRun = "`"$ServicePyExe`" -u `"$LaunchAgent`" --config `"$LaunchConfig`" --log-dir `"$LaunchLogs`" --ghost"
     $registeredWithCmdlet = $false
     try {
-        $action = New-ScheduledTaskAction -Execute $ServicePyExe -Argument "-u `"$PDataAgentScript`" --config `"$PDataConfig`" --log-dir `"$PDataLogs`" --ghost"
+        $action = New-ScheduledTaskAction -Execute $ServicePyExe -Argument "-u `"$LaunchAgent`" --config `"$LaunchConfig`" --log-dir `"$LaunchLogs`" --ghost"
         $trigger = New-ScheduledTaskTrigger -AtStartup
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 0)
-        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -User "SYSTEM" -RunLevel Highest -Force -ErrorAction SilentlyContinue | Out-Null
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -User "SYSTEM" -RunLevel Highest -Force -ErrorAction Stop | Out-Null
         $registeredWithCmdlet = $true
     } catch {}
 
@@ -797,55 +810,42 @@ if ($IsElevated -and (-not $IsPythonInUserProfile)) {
         & schtasks.exe /Create /TN $TaskName /TR $TaskRun /SC ONSTART /RU "SYSTEM" /RL HIGHEST /F 2>$null | Out-Null
     }
 } else {
-    # User-profile Python (or non-elevated): register Scheduled Task under current user account
-    $EscPy = $ServicePyExe.Replace('"', '""')
-    $EscAgent = $AgentScript.Replace('"', '""')
-    $EscConfig = $ConfigFile.Replace('"', '""')
-    $EscLogs = $LogsDir.Replace('"', '""')
-    $VbsContent = @"
+    # Non-elevated or user-profile Python: register SINGLE clean autostart mechanism (Scheduled Task Limited -> VBS HKCU\Run fallback)
+    $registeredUserTask = $false
+    try {
+        $action = New-ScheduledTaskAction -Execute $ServicePyExe -Argument "-u `"$LaunchAgent`" --config `"$LaunchConfig`" --log-dir `"$LaunchLogs`" --ghost"
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $CurrentUserName
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 0)
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -RunLevel Limited -Force -ErrorAction Stop | Out-Null
+        $registeredUserTask = $true
+    } catch {}
+
+    if (-not $registeredUserTask) {
+        $EscPy = $ServicePyExe.Replace('"', '""')
+        $EscAgent = $LaunchAgent.Replace('"', '""')
+        $EscConfig = $LaunchConfig.Replace('"', '""')
+        $EscLogs = $LaunchLogs.Replace('"', '""')
+        $VbsContent = @"
 Set WshShell = CreateObject("WScript.Shell")
 WshShell.Run """$EscPy"" -u ""$EscAgent"" --config ""$EscConfig"" --log-dir ""$EscLogs"" --ghost", 0, False
 "@
-    Set-Content -Path $VbsScript -Value $VbsContent -Force
-    try {
-        Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "CyberVPSAgent" -Value "wscript.exe //B //Nologo `"$VbsScript`"" -Force
-    } catch {}
-
-    # Register user scheduled task at logon with Highest privileges (no password required)
-    try {
-        $action = New-ScheduledTaskAction -Execute $ServicePyExe -Argument "-u `"$AgentScript`" --config `"$ConfigFile`" --log-dir `"$LogsDir`" --ghost"
-        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $CurrentUserName
-        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 0)
-        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -RunLevel Highest -Force -ErrorAction SilentlyContinue | Out-Null
-    } catch {}
-}
-
-# ------------------------------------------------------------------------------
-# STEP 8B: Decentralized Mesh Auto-Backend (Every Machine Can Act As A Hub)
-# ------------------------------------------------------------------------------
-$nodeCandidate = Get-Command node.exe -ErrorAction SilentlyContinue
-$localServerJs = Join-Path $InstallDir "services\server.js"
-if ($nodeCandidate -and (Test-Path $localServerJs)) {
-    try {
-        $alive = Invoke-RestMethod -Uri "http://127.0.0.1:8080/health" -TimeoutSec 1 -ErrorAction SilentlyContinue
-    } catch { $alive = $null }
-    if (-not $alive) {
-        Write-Host "  [+] [Decentralized Mesh] Spawning Space Station Control Plane daemon..." -ForegroundColor Cyan
-        Start-Process -FilePath "node.exe" -ArgumentList "`"$localServerJs`"" -WorkingDirectory $InstallDir -WindowStyle Hidden
-        Start-Sleep -Milliseconds 1500
+        Set-Content -Path $VbsScript -Value $VbsContent -Force
+        try {
+            Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "CyberVPSAgent" -Value "wscript.exe //B //Nologo `"$VbsScript`"" -Force
+        } catch {}
     }
 }
 
 # ------------------------------------------------------------------------------
-# STEP 9: Start Background Agent Daemon Immediately & Verify
+# STEP 9: Start Background Agent Daemon Immediately & Verify (Exact Same Config/Paths)
 # ------------------------------------------------------------------------------
-$AgentPidFile = Join-Path $RunDir "agent.pid"
+$AgentPidFile = Join-Path $LaunchRun "agent.pid"
 if (Test-Path $AgentPidFile) {
     Remove-Item $AgentPidFile -Force -ErrorAction SilentlyContinue
 }
 
 $launchTarget = if ($ServicePyExe) { $ServicePyExe } else { $PythonExe }
-$agentProc = Start-Process -FilePath $launchTarget -ArgumentList "-u `"$AgentScript`" --config `"$ConfigFile`" --log-dir `"$LogsDir`" --ghost" -PassThru -WindowStyle Hidden
+$agentProc = Start-Process -FilePath $launchTarget -ArgumentList "-u `"$LaunchAgent`" --config `"$LaunchConfig`" --log-dir `"$LaunchLogs`" --ghost" -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 800
 
 $isRunning = $false

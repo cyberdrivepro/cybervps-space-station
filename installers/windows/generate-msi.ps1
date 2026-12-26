@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Generates the official native CyberVPS-Host-Agent-x64.msi Windows Installer package.
 .DESCRIPTION
@@ -76,10 +76,9 @@ try {
         @("MSIINSTALLPERUSER", "1"),
         @("ARPPRODUCTICON", "CyberVPSIcon"),
         @("ARPHELPLINK", "https://cyberdrivepro.github.io/cybervps-space-station/"),
-        @("ARPURLINFOABOUT", "https://cybervps-space-station.up.railway.app"),
-        @("SecureCustomProperties", "WIX_DOWNGRADE_DETECTED;WIX_UPGRADE_DETECTED"),
-        @("CYBERVPS_SERVER", "https://cybervps-space-station.up.railway.app"),
-        @("CYBERVPS_TOKEN", "cvps_enroll_master_token")
+        @("ARPURLINFOABOUT", "https://github.com/cyberdrivepro/cybervps-space-station"),
+        @("SecureCustomProperties", "WIX_DOWNGRADE_DETECTED;WIX_UPGRADE_DETECTED;CYBERVPS_SERVER;CYBERVPS_TOKEN"),
+        @("CYBERVPS_SERVER", "http://127.0.0.1:8080")
     )
 
     foreach ($prop in $properties) {

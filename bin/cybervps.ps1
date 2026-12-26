@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # CyberVPS SPACE STATION - Native Windows PowerShell CLI
 # Unified Host Agent & Network Control CLI (Works without Node.js)
 # ==============================================================================
@@ -265,9 +265,14 @@ switch ($Command.ToLower()) {
         $initLine = "[$([DateTime]::UtcNow.ToString('o'))] [$attemptId] Spawning CyberVPS agent: $launchExe `"$AgentScript`""
         Set-Content -Path $BootstrapLogFile -Value $initLine -Force
 
-        $BootstrapErrFile = Join-Path $LogsDir "bootstrap.err.log"
         $agentArgs = "-u `"$AgentScript`" --config `"$ConfigFile`" --log-dir `"$LogsDir`"$ghostFlag"
-        $proc = Start-Process -FilePath $launchExe -ArgumentList $agentArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput $BootstrapLogFile -RedirectStandardError $BootstrapErrFile
+        if ($launchExe -like "*pythonw.exe") {
+            # pythonw.exe has no console; --log-dir handles stdio -> agent.log without keeping bootstrap log handles locked
+            $proc = Start-Process -FilePath $launchExe -ArgumentList $agentArgs -PassThru -WindowStyle Hidden
+        } else {
+            $BootstrapErrFile = Join-Path $LogsDir "bootstrap.err.log"
+            $proc = Start-Process -FilePath $launchExe -ArgumentList $agentArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput $BootstrapLogFile -RedirectStandardError $BootstrapErrFile
+        }
         Set-Content -Path $AgentPidFile -Value $proc.Id -Force
 
         # Poll readiness for up to 1.5 seconds
@@ -351,9 +356,9 @@ switch ($Command.ToLower()) {
 
     "restart" {
         Assert-IsAdmin "restart"
-        & $PSCommandPath stop
+        & $PSCommandPath stop @ArgsList
         Start-Sleep -Milliseconds 800
-        & $PSCommandPath start
+        & $PSCommandPath start --ghost @ArgsList
     }
 
     "status" {
@@ -405,7 +410,12 @@ switch ($Command.ToLower()) {
             return
         }
         $tail = 40
-        Get-Content $AgentLogFile -Tail $tail
+        $follow = ($ArgsList -contains "-f" -or $ArgsList -contains "--follow")
+        if ($follow) {
+            Get-Content $AgentLogFile -Tail $tail -Wait
+        } else {
+            Get-Content $AgentLogFile -Tail $tail
+        }
     }
 
     "doctor" {
@@ -565,7 +575,7 @@ switch ($Command.ToLower()) {
     }
 
     "version" {
-        Write-Host "CyberVPS Space Station v2.1.1 (win32-x64, powershell 5.1+)"
+        Write-Host "CyberVPS Space Station v2.3.0 (win32-x64, powershell 5.1+)"
     }
 
     { $_ -in "bridge", "tunnel", "sftp", "ssh" } {

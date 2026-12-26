@@ -172,6 +172,41 @@ def run_real_windows_verification():
         try: os.unlink(test_msi_log)
         except Exception: pass
 
+    # -------------------------------------------------------------
+    # TEST 6: 64-bit Win32 Handle Types, Vectorized BMP & Installer Hygiene
+    # -------------------------------------------------------------
+    print("\n[TEST 6] Verifying 64-bit Win32 ctypes Signatures, Vectorized BMP & Installer Hygiene...")
+    import ctypes
+    from ctypes import wintypes
+    k32 = ua._win32_kernel32()
+    u32, g32 = ua._win32_user32_gdi32()
+    assert k32.OpenProcess.restype == wintypes.HANDLE, "OpenProcess.restype must be 64-bit HANDLE"
+    assert k32.OpenThread.restype == wintypes.HANDLE, "OpenThread.restype must be 64-bit HANDLE"
+    assert g32.CreateCompatibleDC.restype == wintypes.HDC, "CreateCompatibleDC.restype must be 64-bit HDC"
+    assert g32.CreateDIBSection.restype == wintypes.HBITMAP, "CreateDIBSection.restype must be 64-bit HBITMAP"
+    assert u32.GetDC.restype == wintypes.HDC, "GetDC.restype must be 64-bit HDC"
+
+    # Non-multiple-of-4 width (1366) must pad BMP scanlines to 4-byte boundary (4100 bytes/row)
+    bgra_sample = bytes([10, 20, 30, 255] * (1366 * 4))
+    bmp_bytes = ua._bgra_to_bmp_bytes(1366, 4, bgra_sample)
+    assert bmp_bytes[:2] == b"BM"
+    assert len(bmp_bytes) == 54 + (4100 * 4), f"Expected 16454 bytes for DWORD-aligned 1366x4 BMP, got {len(bmp_bytes)}"
+
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    with open(os.path.join(repo_root, "install.ps1"), "r", encoding="utf-8") as f:
+        ps1_txt = f.read()
+    with open(os.path.join(repo_root, "scripts", "install-agent.ps1"), "r", encoding="utf-8") as f:
+        ps1_mirror = f.read()
+    assert ps1_txt == ps1_mirror, "install.ps1 and scripts/install-agent.ps1 must stay synchronized"
+    assert "cybervps_pair_station_2026" not in ps1_txt, "install.ps1 must not contain hardcoded fallback pairing secret"
+    assert 'return "py"' not in ps1_txt, "Find-RealPython must resolve full python.exe path, not bare 'py'"
+
+    with open(os.path.join(repo_root, "installers", "windows", "CyberVPS-Setup.cs"), "r", encoding="utf-8") as f:
+        cs_txt = f.read()
+    assert "up.railway.app" not in cs_txt and "getvoroa.com" not in cs_txt, "CyberVPS-Setup.cs must not reference dead Railway/Voroa URLs"
+    assert "WindowsApps" in cs_txt, "CyberVPS-Setup.cs must skip 0-byte WindowsApps python.exe stubs"
+    print("  ✅ 64-bit Win32 signatures, DWORD-aligned vectorized BMP, synced PS1 & clean C# installer verified!")
+
     print("\n================================================================")
     print("🎉 ALL REAL WINDOWS HOST EXECUTION & SUBSYSTEM TESTS PASSED!")
     print("================================================================\n")

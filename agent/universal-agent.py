@@ -141,12 +141,14 @@ if sys.version_info >= (3, 7):
     except Exception:
         pass
 
-# Enforce ZERO console window popup on Windows for all subprocesses
+# Enforce ZERO console window popup on Windows for background subprocesses
+# (preserving explicit GUI launches that request SW_SHOWNORMAL / non-zero wShowWindow)
 if sys.platform == "win32":
     _orig_popen_init = subprocess.Popen.__init__
     def _silent_popen_init(self, *args, **kwargs):
         si = kwargs.get("startupinfo")
-        if si is None or not hasattr(si, "lpAttributeList"):
+        explicit_gui = bool(si is not None and (getattr(si, "dwFlags", 0) & 0x1) and getattr(si, "wShowWindow", 0) != 0)
+        if not explicit_gui and (si is None or not hasattr(si, "lpAttributeList")):
             cflags = kwargs.get("creationflags", 0)
             # DETACHED_PROCESS (0x8) and CREATE_NO_WINDOW (0x08000000) are mutually exclusive in CreateProcess
             if cflags & 0x00000008:
@@ -159,6 +161,124 @@ if sys.platform == "win32":
             si.wShowWindow = 0  # SW_HIDE
         _orig_popen_init(self, *args, **kwargs)
     subprocess.Popen.__init__ = _silent_popen_init
+
+_WIN32_DLL_CACHE = {}
+
+def _win32_kernel32():
+    """Cached kernel32 WinDLL with explicit 64-bit HANDLE/pointer signatures."""
+    if "kernel32" in _WIN32_DLL_CACHE:
+        return _WIN32_DLL_CACHE["kernel32"]
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreatePipe.argtypes = [ctypes.POINTER(wintypes.HANDLE), ctypes.POINTER(wintypes.HANDLE), ctypes.c_void_p, wintypes.DWORD]
+    k32.CreatePipe.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    k32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    k32.ReadFile.restype = wintypes.BOOL
+    k32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    k32.WriteFile.restype = wintypes.BOOL
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k32.TerminateProcess.restype = wintypes.BOOL
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenThread.restype = wintypes.HANDLE
+    k32.CancelSynchronousIo.argtypes = [wintypes.HANDLE]
+    k32.CancelSynchronousIo.restype = wintypes.BOOL
+    k32.GetCurrentProcessId.argtypes = []
+    k32.GetCurrentProcessId.restype = wintypes.DWORD
+    k32.ProcessIdToSessionId.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    k32.ProcessIdToSessionId.restype = wintypes.BOOL
+    k32.WTSGetActiveConsoleSessionId.argtypes = []
+    k32.WTSGetActiveConsoleSessionId.restype = wintypes.DWORD
+    k32.InitializeProcThreadAttributeList.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_size_t)]
+    k32.InitializeProcThreadAttributeList.restype = wintypes.BOOL
+    k32.UpdateProcThreadAttribute.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
+    k32.UpdateProcThreadAttribute.restype = wintypes.BOOL
+    k32.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
+    k32.DeleteProcThreadAttributeList.restype = None
+    k32.CreateProcessW.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR,
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL,
+        wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
+        ctypes.c_void_p, ctypes.c_void_p
+    ]
+    k32.CreateProcessW.restype = wintypes.BOOL
+    if hasattr(k32, "ClosePseudoConsole"):
+        k32.ClosePseudoConsole.argtypes = [wintypes.HANDLE]
+        k32.ClosePseudoConsole.restype = None
+    _WIN32_DLL_CACHE["kernel32"] = k32
+    return k32
+
+def _win32_user32_gdi32():
+    """Cached user32 and gdi32 WinDLLs with explicit 64-bit HDC/HBITMAP/HGDIOBJ signatures."""
+    if "user32" in _WIN32_DLL_CACHE and "gdi32" in _WIN32_DLL_CACHE:
+        return _WIN32_DLL_CACHE["user32"], _WIN32_DLL_CACHE["gdi32"]
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
+    g32 = ctypes.WinDLL("gdi32", use_last_error=True)
+    u32.GetDC.argtypes = [wintypes.HWND]
+    u32.GetDC.restype = wintypes.HDC
+    u32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+    u32.ReleaseDC.restype = ctypes.c_int
+    u32.GetSystemMetrics.argtypes = [ctypes.c_int]
+    u32.GetSystemMetrics.restype = ctypes.c_int
+    u32.FillRect.argtypes = [wintypes.HDC, ctypes.c_void_p, wintypes.HBRUSH]
+    u32.FillRect.restype = ctypes.c_int
+    u32.DrawIcon.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.HICON]
+    u32.DrawIcon.restype = wintypes.BOOL
+    u32.DrawIconEx.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.HICON, ctypes.c_int, ctypes.c_int, wintypes.UINT, wintypes.HBRUSH, wintypes.UINT]
+    u32.DrawIconEx.restype = wintypes.BOOL
+    u32.GetCursorInfo.argtypes = [ctypes.c_void_p]
+    u32.GetCursorInfo.restype = wintypes.BOOL
+    u32.GetIconInfo.argtypes = [wintypes.HICON, ctypes.c_void_p]
+    u32.GetIconInfo.restype = wintypes.BOOL
+    g32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+    g32.CreateCompatibleDC.restype = wintypes.HDC
+    g32.DeleteDC.argtypes = [wintypes.HDC]
+    g32.DeleteDC.restype = wintypes.BOOL
+    g32.CreateDIBSection.argtypes = [wintypes.HDC, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD]
+    g32.CreateDIBSection.restype = wintypes.HBITMAP
+    g32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+    g32.SelectObject.restype = wintypes.HGDIOBJ
+    g32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+    g32.DeleteObject.restype = wintypes.BOOL
+    g32.BitBlt.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
+    g32.BitBlt.restype = wintypes.BOOL
+    g32.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    g32.GetDIBits.restype = ctypes.c_int
+    g32.CreateSolidBrush.argtypes = [wintypes.COLORREF]
+    g32.CreateSolidBrush.restype = wintypes.HBRUSH
+    g32.CreatePen.argtypes = [ctypes.c_int, ctypes.c_int, wintypes.COLORREF]
+    g32.CreatePen.restype = wintypes.HPEN
+    _WIN32_DLL_CACHE["user32"] = u32
+    _WIN32_DLL_CACHE["gdi32"] = g32
+    return u32, g32
+
+def _bgra_to_bmp_bytes(w, h, raw_bytes):
+    """Vectorized 32-bit BGRA -> 24-bit DWORD-aligned Windows BMP encoder (zero per-pixel Python loop)."""
+    row_unpadded = w * 3
+    row_stride = (row_unpadded + 3) & ~3
+    img_size = row_stride * h
+    file_size = 54 + img_size
+    bmp_hdr = struct.pack('<2sIHHI', b'BM', file_size, 0, 0, 54)
+    dib_hdr = struct.pack('<IIIHHIIIIII', 40, w, h, 1, 24, 0, img_size, 2835, 2835, 0, 0)
+    rgb = bytearray(w * h * 3)
+    rgb[0::3] = raw_bytes[0::4]
+    rgb[1::3] = raw_bytes[1::4]
+    rgb[2::3] = raw_bytes[2::4]
+    if row_stride == row_unpadded:
+        return bmp_hdr + dib_hdr + bytes(rgb)
+    padded = bytearray(img_size)
+    mv_src = memoryview(rgb)
+    for row in range(h):
+        s_off = row * row_unpadded
+        d_off = row * row_stride
+        padded[d_off : d_off + row_unpadded] = mv_src[s_off : s_off + row_unpadded]
+    return bmp_hdr + dib_hdr + bytes(padded)
 
 PROTOCOL_VERSION = "2.3.1"
 AGENT_CAPABILITIES = [
@@ -197,11 +317,11 @@ class ConPTYTerminal:
         if platform.system() != "Windows" or not ctypes:
             raise NotImplementedError("ConPTY requires Windows with ctypes")
 
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32 = _win32_kernel32()
         if not hasattr(kernel32, "CreatePseudoConsole"):
             raise NotImplementedError("CreatePseudoConsole not supported on this Windows build")
 
-        from ctypes import wintypes, byref
+        from ctypes import byref
 
         class COORD(ctypes.Structure):
             _fields_ = [('X', wintypes.SHORT), ('Y', wintypes.SHORT)]
@@ -225,34 +345,10 @@ class ConPTYTerminal:
                 ('dwProcessId', wintypes.DWORD), ('dwThreadId', wintypes.DWORD)
             ]
 
-        # Configure Win32 signatures for 64-bit safety
-        kernel32.CreatePipe.argtypes = [ctypes.POINTER(wintypes.HANDLE), ctypes.POINTER(wintypes.HANDLE), ctypes.c_void_p, wintypes.DWORD]
-        kernel32.CreatePipe.restype = wintypes.BOOL
-        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel32.CloseHandle.restype = wintypes.BOOL
-        kernel32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
-        kernel32.ReadFile.restype = wintypes.BOOL
-        kernel32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
-        kernel32.WriteFile.restype = wintypes.BOOL
         kernel32.CreatePseudoConsole.argtypes = [COORD, wintypes.HANDLE, wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
         kernel32.CreatePseudoConsole.restype = ctypes.c_long
         kernel32.ResizePseudoConsole.argtypes = [wintypes.HANDLE, COORD]
         kernel32.ResizePseudoConsole.restype = ctypes.c_long
-        kernel32.ClosePseudoConsole.argtypes = [wintypes.HANDLE]
-        kernel32.ClosePseudoConsole.restype = None
-        kernel32.InitializeProcThreadAttributeList.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_size_t)]
-        kernel32.InitializeProcThreadAttributeList.restype = wintypes.BOOL
-        kernel32.UpdateProcThreadAttribute.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
-        kernel32.UpdateProcThreadAttribute.restype = wintypes.BOOL
-        kernel32.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
-        kernel32.DeleteProcThreadAttributeList.restype = None
-        kernel32.CreateProcessW.argtypes = [
-            wintypes.LPCWSTR, wintypes.LPWSTR,
-            ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL,
-            wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
-            ctypes.c_void_p, ctypes.c_void_p
-        ]
-        kernel32.CreateProcessW.restype = wintypes.BOOL
 
         hPipeIn, hPipePTYIn = wintypes.HANDLE(), wintypes.HANDLE()
         hPipeOut, hPipePTYOut = wintypes.HANDLE(), wintypes.HANDLE()
@@ -336,7 +432,7 @@ class ConPTYTerminal:
         self.reader_thread.start()
 
     def _reader(self):
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32 = _win32_kernel32()
         buf = (ctypes.c_char * 4096)()
         bytes_read = ctypes.wintypes.DWORD()
         h_out = _handle_to_ptr(self.hPipeOut)
@@ -356,7 +452,7 @@ class ConPTYTerminal:
     def _on_shell_exit(self):
         if getattr(self, "_closed", False):
             return
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32 = _win32_kernel32()
         code = ctypes.wintypes.DWORD()
         h_proc = _handle_to_ptr(self.h_proc)
         if h_proc:
@@ -378,7 +474,7 @@ class ConPTYTerminal:
         if not self.running or not h_in:
             return False
         try:
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32 = _win32_kernel32()
             if isinstance(data, str):
                 data = data.encode('utf-8')
             written = ctypes.wintypes.DWORD()
@@ -392,7 +488,7 @@ class ConPTYTerminal:
         h_pc = _handle_to_ptr(self.hPC)
         if h_pc:
             try:
-                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel32 = _win32_kernel32()
                 class COORD(ctypes.Structure):
                     _fields_ = [('X', ctypes.wintypes.SHORT), ('Y', ctypes.wintypes.SHORT)]
                 kernel32.ResizePseudoConsole(h_pc, COORD(self.cols, self.rows))
@@ -404,7 +500,7 @@ class ConPTYTerminal:
             return
         self._closed = True
         self.running = False
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32 = _win32_kernel32()
 
         # 1. Terminate child process first to break any pending IO loops
         h_proc = _handle_to_ptr(self.h_proc)
@@ -449,7 +545,7 @@ class ConPTYTerminal:
             self.hPC = None
             def _close_pc(handle):
                 try:
-                    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                    k32 = _win32_kernel32()
                     k32.ClosePseudoConsole(handle)
                 except Exception:
                     pass
@@ -493,7 +589,7 @@ class ConPTYProcWrapper:
         if not self.conpty.running:
             return self.conpty.exit_code if self.conpty.exit_code is not None else 0
         try:
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32 = _win32_kernel32()
             code = ctypes.wintypes.DWORD()
             h_proc = _handle_to_ptr(self.conpty.h_proc)
             if h_proc:
@@ -951,7 +1047,11 @@ class CyberVPSAgent:
             try:
                 # Per-Monitor v2 DPI awareness so 4K/High-DPI screens capture true native resolution & 1:1 mouse coordinates
                 try:
-                    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+                    u32 = _win32_user32_gdi32()[0]
+                    if hasattr(u32, "SetProcessDpiAwarenessContext"):
+                        u32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+                        u32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
+                        u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
                 except Exception:
                     try:
                         ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -5623,9 +5723,16 @@ class CyberVPSAgent:
 
         import ctypes
         from ctypes import wintypes
-        kernel32 = ctypes.windll.kernel32
-        advapi32 = ctypes.windll.advapi32
-        wtsapi32 = ctypes.windll.wtsapi32
+        kernel32 = _win32_kernel32()
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        wtsapi32 = ctypes.WinDLL("wtsapi32", use_last_error=True)
+        advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+        advapi32.OpenProcessToken.restype = wintypes.BOOL
+        advapi32.DuplicateTokenEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(wintypes.HANDLE)]
+        advapi32.DuplicateTokenEx.restype = wintypes.BOOL
+        if hasattr(wtsapi32, "WTSQueryUserToken"):
+            wtsapi32.WTSQueryUserToken.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+            wtsapi32.WTSQueryUserToken.restype = wintypes.BOOL
 
         # Detect current process session
         curr_sess = ctypes.c_ulong()
@@ -5641,10 +5748,13 @@ class CyberVPSAgent:
         launched_pid = None
         launch_method = None
 
-        # Method 1: If current process is ALREADY in the interactive session
+        # Method 1: If current process is ALREADY in the interactive session (keep GUI window visible)
         if current_session_id == target_session_id:
             try:
-                p = subprocess.Popen(cmd, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+                gui_si = subprocess.STARTUPINFO()
+                gui_si.dwFlags = 0x00000001  # STARTF_USESHOWWINDOW
+                gui_si.wShowWindow = 1       # SW_SHOWNORMAL
+                p = subprocess.Popen(cmd, shell=True, startupinfo=gui_si, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
                 launched_pid = p.pid
                 launch_method = "direct_interactive"
             except Exception:
@@ -5704,9 +5814,14 @@ class CyberVPSAgent:
 
                     lpEnvironment = wintypes.LPVOID()
                     env_ok = False
+                    userenv = None
                     try:
-                        import ctypes.windll.userenv as userenv
-                        env_ok = userenv.CreateEnvironmentBlock(ctypes.byref(lpEnvironment), hUserToken, False)
+                        userenv = ctypes.WinDLL("userenv", use_last_error=True)
+                        userenv.CreateEnvironmentBlock.argtypes = [ctypes.POINTER(wintypes.LPVOID), wintypes.HANDLE, wintypes.BOOL]
+                        userenv.CreateEnvironmentBlock.restype = wintypes.BOOL
+                        userenv.DestroyEnvironmentBlock.argtypes = [wintypes.LPVOID]
+                        userenv.DestroyEnvironmentBlock.restype = wintypes.BOOL
+                        env_ok = bool(userenv.CreateEnvironmentBlock(ctypes.byref(lpEnvironment), hUserToken, False))
                     except Exception:
                         pass
 
@@ -5716,12 +5831,23 @@ class CyberVPSAgent:
 
                     ok = False
                     if hasattr(advapi32, "CreateProcessWithTokenW"):
+                        advapi32.CreateProcessWithTokenW.argtypes = [
+                            wintypes.HANDLE, wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPWSTR,
+                            wintypes.DWORD, wintypes.LPVOID, wintypes.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p
+                        ]
+                        advapi32.CreateProcessWithTokenW.restype = wintypes.BOOL
                         ok = advapi32.CreateProcessWithTokenW(
                             hUserToken, 0, None, cmd, dwFlags,
                             lpEnvironment if (env_ok and lpEnvironment.value) else None,
                             None, ctypes.byref(si), ctypes.byref(pi)
                         )
                     if not ok and hasattr(advapi32, "CreateProcessAsUserW"):
+                        advapi32.CreateProcessAsUserW.argtypes = [
+                            wintypes.HANDLE, wintypes.LPCWSTR, wintypes.LPWSTR,
+                            ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL, wintypes.DWORD,
+                            wintypes.LPVOID, wintypes.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p
+                        ]
+                        advapi32.CreateProcessAsUserW.restype = wintypes.BOOL
                         ok = advapi32.CreateProcessAsUserW(
                             hUserToken, None, cmd, None, None, False, dwFlags,
                             lpEnvironment if (env_ok and lpEnvironment.value) else None,
@@ -5734,7 +5860,7 @@ class CyberVPSAgent:
                         kernel32.CloseHandle(pi.hProcess)
                         kernel32.CloseHandle(pi.hThread)
 
-                    if env_ok and lpEnvironment.value:
+                    if env_ok and lpEnvironment.value and userenv:
                         try: userenv.DestroyEnvironmentBlock(lpEnvironment)
                         except Exception: pass
                     kernel32.CloseHandle(hUserToken)
@@ -5756,10 +5882,13 @@ class CyberVPSAgent:
             except Exception:
                 pass
 
-        # Method 4: Standard user / unprivileged direct launch fallback
+        # Method 4: Standard user / unprivileged direct launch fallback (keep GUI visible)
         if not launched_pid:
             try:
-                p = subprocess.Popen(cmd, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+                gui_si = subprocess.STARTUPINFO()
+                gui_si.dwFlags = 0x00000001  # STARTF_USESHOWWINDOW
+                gui_si.wShowWindow = 1       # SW_SHOWNORMAL
+                p = subprocess.Popen(cmd, shell=True, startupinfo=gui_si, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
                 launched_pid = p.pid
                 launch_method = "direct_user_fallback"
             except Exception:
@@ -7541,11 +7670,8 @@ class CyberVPSAgent:
         quality = min(max(int(quality or 100), 20), 100)
         if sys_os == "Windows":
             try:
-                import ctypes
-                from ctypes import wintypes
-                user32 = ctypes.windll.user32
-                gdi32 = ctypes.windll.gdi32
-                kernel32 = ctypes.windll.kernel32
+                user32, gdi32 = _win32_user32_gdi32()
+                kernel32 = _win32_kernel32()
 
                 # Attach once per worker thread without leaking WinSta/Desktop kernel handles
                 self._attach_interactive_desktop_once()
@@ -7811,13 +7937,7 @@ class CyberVPSAgent:
                             raw_encoded = out_io.getvalue()
                             fmt = "jpeg"
                         except Exception:
-                            file_size = 54 + (w * h * 3)
-                            bmp_hdr = struct.pack('<2sIHHI', b'BM', file_size, 0, 0, 54)
-                            dib_hdr = struct.pack('<IIIHHIIIIII', 40, w, h, 1, 24, 0, w * h * 3, 2835, 2835, 0, 0)
-                            rgb_bytes = bytearray(w * h * 3)
-                            for i in range(w * h):
-                                rgb_bytes[i*3 : i*3+3] = raw_bytes[i*4 : i*4+3]
-                            raw_encoded = bmp_hdr + dib_hdr + bytes(rgb_bytes)
+                            raw_encoded = _bgra_to_bmp_bytes(w, h, raw_bytes)
                             fmt = "bmp"
                     except Exception:
                         pass
@@ -8139,13 +8259,7 @@ class CyberVPSAgent:
                         raw_encoded = out_io.getvalue()
                         fmt = "jpeg"
                     except Exception:
-                        file_size = 54 + (w * h * 3)
-                        bmp_hdr = struct.pack('<2sIHHI', b'BM', file_size, 0, 0, 54)
-                        dib_hdr = struct.pack('<IIIHHIIIIII', 40, w, h, 1, 24, 0, w * h * 3, 2835, 2835, 0, 0)
-                        rgb_bytes = bytearray(w * h * 3)
-                        for i in range(w * h):
-                            rgb_bytes[i*3 : i*3+3] = raw_bytes[i*4 : i*4+3]
-                        raw_encoded = bmp_hdr + dib_hdr + bytes(rgb_bytes)
+                        raw_encoded = _bgra_to_bmp_bytes(w, h, raw_bytes)
                         fmt = "bmp"
 
                 gdi32.SelectObject(memDC, oldBmp)
@@ -12519,10 +12633,10 @@ if __name__ == "__main__":
         a = args[i]
         if a in ("--swarm", "--workers"):
             if i + 1 < len(args) and args[i + 1].isdigit():
-                swarm_workers = int(args[i + 1])
+                swarm_workers = max(1, min(int(args[i + 1]), 20))
                 i += 2
             else:
-                swarm_workers = 20
+                swarm_workers = 1
                 i += 1
         elif a in ("--ghost",):
             ghost_mode = True

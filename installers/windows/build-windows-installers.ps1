@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds the official Windows installer distribution for CyberVPS Space Station.
 .DESCRIPTION
@@ -161,7 +161,7 @@ $manifestData = [PSCustomObject]@{
     artifacts = $manifestArtifacts
     installation_instructions = [PSCustomObject]@{
         admin_interactive = "Double-click CyberVPS-Setup-Admin-x64.exe and accept UAC prompt."
-        admin_silent = "CyberVPS-Setup-x64.exe --admin --silent --server https://cybervps-space-station.up.railway.app"
+        admin_silent = "CyberVPS-Setup-x64.exe --admin --silent --server https://your-hub.example.com --token YOUR_ENROLLMENT_TOKEN"
         user_silent = "CyberVPS-Setup-User-x64.exe --silent"
         msi_silent = "msiexec /i CyberVPS-Host-Agent-x64.msi /qn ALLUSERS=1"
         uninstall = "CyberVPS-Setup-x64.exe --uninstall"

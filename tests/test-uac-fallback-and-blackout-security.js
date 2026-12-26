@@ -129,7 +129,11 @@ async function main() {
     env: { ...process.env, PORT: String(TEST_PORT), ENABLE_TUNNEL: 'false', PAIRING_KEY: TEST_PAIR_KEY, ENROLLMENT_TOKEN: TEST_ENROLL_TOKEN },
     stdio: 'ignore'
   });
-  await new Promise(r => setTimeout(r, 1200));
+  for (let i = 0; i < 40; i++) {
+    const h = await request(`${SERVER_URL}/health`).catch(() => null);
+    if (h && h.statusCode === 200) break;
+    await new Promise(r => setTimeout(r, 250));
+  }
 
   try {
     // 4.0: Enroll test node
