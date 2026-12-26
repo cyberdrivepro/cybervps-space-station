@@ -1,14 +1,33 @@
 services:
   - type: web
     name: cybervps-render-control
-    env: node
+    runtime: node
     plan: free
     region: oregon
-    buildCommand: npm install
+    buildCommand: npm ci --omit=dev
     startCommand: node services/server.js
     healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: "22"
       - key: CYBERVPS_HOST
         value: 0.0.0.0
+      - key: ENABLE_TUNNEL
+        value: "false"
+      - key: STRICT_HA_REQUIRE_POSTGRES
+        value: "false"
+      - key: ALLOWED_ORIGINS
+        value: cyberdrivepro.github.io
+      - key: PAIRING_KEY
+        generateValue: true
+      - key: ENROLLMENT_TOKEN
+        generateValue: true
+      - key: CYBERVPS_ADMIN_PASSWORD
+        generateValue: true
+    # For persistent disk durability across Render deploys (paid Starter+ plans), add:
+    # disk:
+    #   name: cybervps-data
+    #   mountPath: /app/data
+    #   sizeGB: 10

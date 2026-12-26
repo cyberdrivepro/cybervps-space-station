@@ -1,0 +1,22 @@
+[Unit]
+Description=CyberVPS Space Station 24/7 Control Plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cybervps-space-station
+EnvironmentFile=-/etc/cybervps/control-plane.env
+Environment=PORT=8080
+Environment=NODE_ENV=production
+Environment=CYBERVPS_HOST=0.0.0.0
+Environment=DATA_DIR=/var/lib/cybervps/data
+Environment=CYBERVPS_DATA_DIR=/var/lib/cybervps/keys
+Environment=ENABLE_TUNNEL=false
+ExecStart=/usr/bin/node /opt/cybervps-space-station/services/server.js
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

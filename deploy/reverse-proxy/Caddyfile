@@ -1,0 +1,11 @@
+# Replace control.example.com with your domain pointed to your Linux VPS.
+# Caddy automatically provisions TLS certificates and proxies WebSockets.
+control.example.com {
+	request_body {
+		max_size 2GB
+	}
+
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
+	}
+}

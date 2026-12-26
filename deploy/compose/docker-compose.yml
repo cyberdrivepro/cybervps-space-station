@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   space-station:
     build:
@@ -8,13 +6,39 @@ services:
     container_name: cybervps-space-station
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "${PORT:-8080}:8080"
     environment:
       - PORT=8080
       - NODE_ENV=production
-      - BASE_DOMAIN=localhost
+      - CYBERVPS_HOST=0.0.0.0
+      - DATA_DIR=/app/data
+      - CYBERVPS_DATA_DIR=/app/data/.cybervps
+      - ENABLE_TUNNEL=false
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-cyberdrivepro.github.io}
+      - PAIRING_KEY=${PAIRING_KEY:-}
+      - ENROLLMENT_TOKEN=${ENROLLMENT_TOKEN:-}
+      - CYBERVPS_ADMIN_PASSWORD=${CYBERVPS_ADMIN_PASSWORD:-}
+      - STRICT_HA_REQUIRE_POSTGRES=${STRICT_HA_REQUIRE_POSTGRES:-false}
     volumes:
-      - station_data:/root/.cybervps
+      - station_data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Optional 24/7 Named Cloudflare Tunnel sidecar:
+  # Run with: CLOUDFLARE_TUNNEL_TOKEN=<token> docker compose --profile tunnel up -d
+  cloudflared:
+    image: cloudflare/cloudflared:2025.4.0
+    container_name: cybervps-cloudflared
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      space-station:
+        condition: service_healthy
 
 volumes:
   station_data:

@@ -225,7 +225,7 @@ const db = {
 const canaryRolloutManager = new CanaryRolloutManager({ db });
 const cyberControlManager = new CyberControlManager({
   db,
-  dataDir: path.join(__dirname, '../data'),
+  dataDir: process.env.DATA_DIR || path.join(__dirname, '../data'),
   findMachine: (id) => findMachine(id),
   sendAgentRequest: (...args) => sendAgentRequest(...args),
   vpnPool,

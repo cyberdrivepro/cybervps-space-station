@@ -1,0 +1,45 @@
+# Fly.io configuration for 24/7 always-on CyberVPS Space Station Control Plane
+# Launch: fly launch --no-deploy && fly volumes create cybervps_data --size 5 -r sin && fly deploy
+app = "cybervps-space-station"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  NODE_ENV = "production"
+  CYBERVPS_HOST = "0.0.0.0"
+  DATA_DIR = "/app/data"
+  CYBERVPS_DATA_DIR = "/app/data/.cybervps"
+  ENABLE_TUNNEL = "false"
+  STRICT_HA_REQUIRE_POSTGRES = "false"
+  ALLOWED_ORIGINS = "cyberdrivepro.github.io"
+
+[mounts]
+  source = "cybervps_data"
+  destination = "/app/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "connections"
+    hard_limit = 500
+    soft_limit = 250
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

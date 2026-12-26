@@ -1,12 +1,21 @@
-FROM node:24-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 
 COPY . .
+RUN mkdir -p /app/data/.cybervps /app/logs
 
+VOLUME ["/app/data"]
 EXPOSE 8080
+
+ENV PORT=8080
+ENV NODE_ENV=production
+ENV CYBERVPS_HOST=0.0.0.0
+ENV DATA_DIR=/app/data
+ENV CYBERVPS_DATA_DIR=/app/data/.cybervps
+ENV ENABLE_TUNNEL=false
 
 CMD ["node", "services/server.js"]
