@@ -31,7 +31,8 @@ function build(options = {}) {
     'modules/cluster-ha-view.js',
     'modules/infrastructure-view.js',
     'modules/path-registry-view.js',
-    'modules/connection-graph-view.js'
+    'modules/connection-graph-view.js',
+    'modules/cyber-control-view.js'
   ];
 
   let bundledJs = '';

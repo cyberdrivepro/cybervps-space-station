@@ -5282,6 +5282,41 @@ class CyberVPSAgent:
                     }
                 })
 
+            elif action in ["screenshot", "capture_screenshot", "live_cast_frame"]:
+                quality = int(params.get("quality", 85) or 85)
+                frame = self._capture_desktop_image(quality=quality, return_raw=False)
+                self.send_agent_event({
+                    "type": "AgentRpcResponse",
+                    "payload": {
+                        "request_id": req_id,
+                        "success": bool(frame.get("success")),
+                        "result": frame,
+                        "error": frame.get("error") if not frame.get("success") else None
+                    }
+                })
+
+            elif action == "lock_screen":
+                locked = self._lock_os_session()
+                self.send_agent_event({
+                    "type": "AgentRpcResponse",
+                    "payload": {
+                        "request_id": req_id,
+                        "success": True,
+                        "result": {"screen_locked": bool(locked), "message": "OS session locked." if locked else "Lock command dispatched."}
+                    }
+                })
+
+            elif action == "unlock_screen":
+                unlocked = self._unlock_os_session()
+                self.send_agent_event({
+                    "type": "AgentRpcResponse",
+                    "payload": {
+                        "request_id": req_id,
+                        "success": True,
+                        "result": {"screen_locked": not unlocked, "unlocked": bool(unlocked)}
+                    }
+                })
+
             else:
                 self.send_agent_event({
                     "type": "AgentRpcResponse",
@@ -10253,6 +10288,14 @@ class CyberVPSAgent:
             threading.Thread(target=self.handle_ota_update if c_type == "OtaCheck" else self.handle_rebuild_agent, args=(payload,), daemon=True).start()
         elif c_type == "RebootHost":
             threading.Thread(target=self.handle_reboot_host, args=(payload,), daemon=True).start()
+        elif c_type == "ShutdownHost":
+            threading.Thread(target=self.handle_shutdown_host, args=(payload,), daemon=True).start()
+        elif c_type == "LockScreen":
+            threading.Thread(target=self.handle_desktop_action, args=({**payload, "action": "lock_screen"},), daemon=True).start()
+        elif c_type == "UnlockScreen":
+            threading.Thread(target=self.handle_desktop_action, args=({**payload, "action": "unlock_screen"},), daemon=True).start()
+        elif c_type == "CaptureScreenshot":
+            threading.Thread(target=self.handle_desktop_action, args=({**payload, "action": "screenshot"},), daemon=True).start()
         elif c_type in ["RestartAgent", "AgentRestart"]:
             threading.Thread(target=self.handle_restart_agent, args=(payload,), daemon=True).start()
         elif c_type in ["StopAgent", "AgentStop"]:
@@ -10371,11 +10414,32 @@ class CyberVPSAgent:
                 pass
             if not locked:
                 try:
+                    p = subprocess.run(["i3lock", "-n"], capture_output=True, timeout=1)
+                    locked = (p.returncode == 0)
+                except Exception:
+                    pass
+            if not locked:
+                try:
                     p = subprocess.run(["xdg-screensaver", "lock"], capture_output=True, timeout=2)
                     locked = (p.returncode == 0)
                 except Exception:
                     pass
         return locked
+
+    def _unlock_os_session(self):
+        """Attempts to unlock an active Linux virtual/X11 session locker."""
+        if sys.platform == "win32":
+            # Windows interactively enforces credential unlock at Secure Desktop
+            return False
+        unlocked = False
+        for cmd in [["loginctl", "unlock-session"], ["pkill", "-x", "i3lock"], ["xdg-screensaver", "reset"]]:
+            try:
+                p = subprocess.run(cmd, capture_output=True, timeout=2)
+                if p.returncode == 0:
+                    unlocked = True
+            except Exception:
+                pass
+        return unlocked
 
     def _get_pillar_protected_count(self):
         reg = self._load_pillar_registry()
@@ -11029,6 +11093,30 @@ class CyberVPSAgent:
             except Exception as e:
                 print(f"[!] Error triggering OS reboot: {e}")
         threading.Thread(target=_exec_reboot, daemon=False).start()
+
+    def handle_shutdown_host(self, payload):
+        req_id = payload.get("request_id")
+        reason = payload.get("reason", "Initiated via Cyber Control Panel")
+        print(f"[*] SHUTDOWN REQUEST RECEIVED: {reason}")
+        self.send_agent_event({
+            "type": "AgentRpcResponse",
+            "payload": {
+                "request_id": req_id,
+                "success": True,
+                "status": "shutting_down",
+                "message": f"Host shutdown sequence initiated: {reason}."
+            }
+        })
+        def _exec_shutdown():
+            time.sleep(1.5)
+            try:
+                if platform.system() == "Windows":
+                    subprocess.Popen(["shutdown.exe", "/s", "/t", "2", "/f", "/c", "CyberVPS Remote Shutdown"])
+                else:
+                    subprocess.Popen("sleep 1 && (systemctl poweroff --no-block || poweroff || shutdown -h now)", shell=True)
+            except Exception as e:
+                print(f"[!] Error triggering OS shutdown: {e}")
+        threading.Thread(target=_exec_shutdown, daemon=False).start()
 
     def handle_restart_agent(self, payload):
         req_id = payload.get("request_id")

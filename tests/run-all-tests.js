@@ -2169,6 +2169,15 @@ async function runTests() {
   assert(phase4Out.includes('ALL PHASE-4 HA, CORRELATION-ID, VERSIONING & RBAC TESTS PASSED'), 'Phase-4 HA/Correlation/RBAC tests must pass');
   console.log('  ✅ HA Gate, Correlation-ID, API Version Contract, Public REST Rate Limiting & Scoped RBAC verified.');
 
+  // [TEST 64] Testing Unified Cyber Control + VNC Integration (Remote API Proxy + Agent Parity + Security)...
+  console.log('\n[TEST 64] Testing Unified Cyber Control + VNC Integration...');
+  const ccVncOut = execSync(`node "${require('path').join(__dirname, 'test-cyber-control-vnc.js')}"`, {
+    encoding: 'utf-8',
+    env: { ...process.env, SERVER_URL, PAIRING_KEY: 'test_pair_key_123' }
+  });
+  assert(ccVncOut.includes('ALL CYBER CONTROL + VNC UNIFIED TESTS PASSED'), 'Cyber Control + VNC tests must pass');
+  console.log('  ✅ Unified Cyber Control + VNC (Remote API Proxy, /websockify-admin WS bridge, Buttons 01-09, Agent Parity & Security) verified.');
+
   // Clean up
   winBridge.stop();
   agentWs.close();

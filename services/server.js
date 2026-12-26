@@ -58,6 +58,8 @@ const { integrationRegistry } = require('./adapters/registry');
 const { loadOrCreatePairingKey, loadOrCreateEnrollmentToken, loadOrCreateAdminPassword } = require('./core/pairing-key');
 const { VaultProvider } = require('./core/vault-provider');
 const { StorageManager } = require('./storage/index');
+const { CyberControlManager } = require('./core/cyber-control-manager');
+const { createCyberControlHandler, handleCyberControlWsUpgrade } = require('./core/cyber-control-routes');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const correlationStore = new AsyncLocalStorage();
@@ -216,10 +218,27 @@ const db = {
   drSnapshots: [], // Array<{ snapshot_id, timestamp, checksum, stats, data }>
   secretVault: new Map(), // key -> { key, encrypted, tag, iv, tags, updated_at }
   vectorClocks: new Map(), // node_id -> monotonic_seq
-  clusterDeltas: [] // Array<{ origin_node_id, sequence, vector_clock, delta, timestamp }>
+  clusterDeltas: [], // Array<{ origin_node_id, sequence, vector_clock, delta, timestamp }>
+  cyberControlConfigs: new Map() // machine_id -> { machine_id, mode, base_url, interactive_port, view_only_port }
 };
 
 const canaryRolloutManager = new CanaryRolloutManager({ db });
+const cyberControlManager = new CyberControlManager({
+  db,
+  dataDir: path.join(__dirname, '../data'),
+  findMachine: (id) => findMachine(id),
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  vpnPool,
+  savePersistentState: () => savePersistentState(),
+  logAudit: (...args) => logAudit(...args)
+});
+const wssCyberControl = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 64 * 1024 * 1024 });
+const handleCyberControlHttp = createCyberControlHandler({
+  cyberControl: cyberControlManager,
+  db,
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  logAudit: (...args) => logAudit(...args)
+});
 
 const BOOTSTRAP_SECRET = process.env.BOOTSTRAP_SECRET || loadOrCreatePairingKey();
 
@@ -607,6 +626,13 @@ function loadPersistentState() {
       if (data.pathOwnership && typeof pathEngine.loadState === 'function') {
         pathEngine.loadState(data.pathOwnership);
       }
+      if (Array.isArray(data.cyberControlConfigs)) {
+        for (const cc of data.cyberControlConfigs) {
+          if (cc && cc.machine_id) {
+            db.cyberControlConfigs.set(cc.machine_id, cc);
+          }
+        }
+      }
       loadBackendInventoryState();
       console.log(`[*] Loaded persistent state: ${db.machines.size} machines, ${db.bridgeMappings.size} bridges, ${db.tunnels.size} tunnels, ${db.backends.size} backends, ${db.customBackends.size} custom backends, ${db.recoveryProfiles.size} recovery profiles`);
     } else {
@@ -646,6 +672,7 @@ function executeAtomicSave() {
       customBackends: Array.from(db.customBackends.values()),
       deletedBackends: Array.from(db.deletedBackends),
       pathOwnership: typeof pathEngine.dumpState === 'function' ? pathEngine.dumpState() : null,
+      cyberControlConfigs: Array.from(db.cyberControlConfigs.values()).filter(cc => cc && !isTestMachine(cc.machine_id)),
       saved_at: new Date().toISOString()
     };
 
@@ -1537,6 +1564,7 @@ function isViewerDeniedRequest(req) {
     '/api/v1/terminal/',
     '/api/v1/remote-desktop/',
     '/api/v1/desktop/',
+    '/api/v1/cyber-control/',
     '/api/v1/security/pillar/',
     '/api/v1/auth/enrollment-tokens'
   ];
@@ -1971,6 +1999,11 @@ const server = http.createServer(async (req, res) => {
     if (!requireAdminAuth(req, res)) {
       return;
     }
+  }
+
+  if (pathname.startsWith('/api/v1/cyber-control/')) {
+    await handleCyberControlHttp(req, res, pathname, parsedUrl);
+    return;
   }
 
   // 1. PUBLIC TUNNEL REVERSE PROXY GATEWAY (/tunnel/:tunnel_id/*)
@@ -10914,6 +10947,36 @@ server.on('upgrade', (request, socket, head) => {
       ws._appStreamAuth = auth;
       wssAppStream.emit('connection', ws, request);
     });
+  } else if (pathname.startsWith('/api/v1/cyber-control/') && pathname.endsWith('/websockify')) {
+    handleCyberControlWsUpgrade({
+      cyberControl: cyberControlManager,
+      db,
+      sendServerCommand,
+      tunnelManager,
+      verifyOrigin: (req) => {
+        const origin = req.headers['origin'];
+        if (!origin) return { authorized: true };
+        try {
+          const originUrl = new URL(origin);
+          const hostHeader = (req.headers.host || '').toLowerCase();
+          const originHost = originUrl.host.toLowerCase();
+          const originHostname = originUrl.hostname.toLowerCase();
+          const trusted = new Set(['cyberdrivepro.github.io', 'localhost', '127.0.0.1', hostHeader, hostHeader.split(':')[0]]);
+          if (process.env.ALLOWED_ORIGINS) {
+            process.env.ALLOWED_ORIGINS.split(',').forEach(o => trusted.add(o.trim().toLowerCase()));
+          }
+          if (tunnelManager && tunnelManager.publicUrl) {
+            try { trusted.add(new URL(tunnelManager.publicUrl).hostname.toLowerCase()); } catch (_) {}
+          }
+          if (trusted.has(originHost) || trusted.has(originHostname) || originHostname === '127.0.0.1' || originHostname === 'localhost' || (db.domains && db.domains.has(originHostname))) {
+            return { authorized: true };
+          }
+          return { authorized: false, status: 403, error: `Forbidden: Untrusted Origin '${origin}'` };
+        } catch (_) {
+          return { authorized: false, status: 403, error: 'Forbidden: Malformed Origin header' };
+        }
+      }
+    }, wssCyberControl, request, socket, head, parsedUrl);
   } else if (pathname.startsWith('/tunnel/')) {
     handleTunnelWebSocketUpgrade(request, socket, head, pathname);
   } else {
@@ -12344,8 +12407,12 @@ function handleAgentMessage(ws, msg) {
     const { stream_id, success, error } = payload;
     const stream = db.tunnelStreams.get(stream_id);
     if (stream && !success) {
-      stream.res.writeHead(502, { 'Content-Type': 'text/html' });
-      stream.res.end(`<h1>502 Bad Gateway</h1><p>Failed to connect to local port on remote machine: ${error}</p>`);
+      if (stream.res) {
+        stream.res.writeHead(502, { 'Content-Type': 'text/html' });
+        stream.res.end(`<h1>502 Bad Gateway</h1><p>Failed to connect to local port on remote machine: ${error}</p>`);
+      } else if (stream.wsClient && stream.wsClient.readyState === WebSocket.OPEN) {
+        stream.wsClient.close(1011, error || 'Target port unreachable');
+      }
       db.tunnelStreams.delete(stream_id);
     }
     const bridgePair = db.bridgeStreamSockets.get(stream_id);
@@ -12361,7 +12428,11 @@ function handleAgentMessage(ws, msg) {
     if (stream) {
       const chunk = Buffer.from(data_base64, 'base64');
       
-      if (stream.isWsUpgrade) {
+      if (stream.wsClient) {
+        if (stream.wsClient.readyState === WebSocket.OPEN) {
+          stream.wsClient.send(chunk, { binary: true });
+        }
+      } else if (stream.isWsUpgrade) {
         if (stream.clientSocket && !stream.clientSocket.destroyed) {
           stream.clientSocket.write(chunk);
         }
@@ -12409,7 +12480,9 @@ function handleAgentMessage(ws, msg) {
     const { stream_id } = payload;
     const stream = db.tunnelStreams.get(stream_id);
     if (stream) {
-      if (stream.isWsUpgrade) {
+      if (stream.wsClient) {
+        try { if (stream.wsClient.readyState === WebSocket.OPEN) stream.wsClient.close(1000); } catch (_) {}
+      } else if (stream.isWsUpgrade) {
         if (stream.clientSocket && !stream.clientSocket.destroyed) stream.clientSocket.end();
       } else {
         stream.res.end();
