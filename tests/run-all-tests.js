@@ -2178,6 +2178,14 @@ async function runTests() {
   assert(ccVncOut.includes('ALL CYBER CONTROL + VNC UNIFIED TESTS PASSED'), 'Cyber Control + VNC tests must pass');
   console.log('  ✅ Unified Cyber Control + VNC (Remote API Proxy, /websockify-admin WS bridge, Buttons 01-09, Agent Parity & Security) verified.');
 
+  // [TEST 65] Testing Admin Maintenance Mode (Honest Notice, Session Scoping, RBAC, ACL Protection & Recovery)...
+  console.log('\n[TEST 65] Testing Admin Maintenance Mode...');
+  const mntOut = execSync(`node "${require('path').join(__dirname, 'test-admin-maintenance.js')}"`, {
+    encoding: 'utf-8'
+  });
+  assert(mntOut.includes('ALL ADMIN MAINTENANCE MODE TESTS PASSED'), 'Admin Maintenance Mode tests must pass');
+  console.log('  ✅ Admin Maintenance Mode (Notice Screen, Session Scoping, Bypass Audit, ACL Restore, Expiry & Recovery) verified.');
+
   // Clean up
   winBridge.stop();
   agentWs.close();

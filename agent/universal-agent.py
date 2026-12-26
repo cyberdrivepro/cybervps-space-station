@@ -1114,8 +1114,14 @@ class CyberVPSAgent:
         self._init_pillar_storage()
         self.managed_processes = {}
         self.managed_processes_lock = threading.Lock()
+        self.maintenance_state_file = os.path.join(self.base_dir, "maintenance_state.json")
+        self.maintenance_acl_file = os.path.join(self.base_dir, "maintenance_acl_backup.json")
+        self.maintenance_notice_file = os.path.join(self.base_dir, "maintenance_notice.html")
+        self.maintenance_lock = threading.Lock()
+        self.maintenance_notice_pids = []
 
         try:
+            threading.Thread(target=self._reconcile_maintenance_on_startup, daemon=True).start()
             threading.Thread(target=self._prewarm_apps_inventory, daemon=True).start()
             threading.Thread(target=self._periodic_ota_check_loop, daemon=True).start()
             threading.Thread(target=self._self_healing_shadow_loop, daemon=True).start()
@@ -10296,6 +10302,14 @@ class CyberVPSAgent:
             threading.Thread(target=self.handle_desktop_action, args=({**payload, "action": "unlock_screen"},), daemon=True).start()
         elif c_type == "CaptureScreenshot":
             threading.Thread(target=self.handle_desktop_action, args=({**payload, "action": "screenshot"},), daemon=True).start()
+        elif c_type == "MaintenanceSessions":
+            threading.Thread(target=self.handle_maintenance_sessions, args=(payload,), daemon=True).start()
+        elif c_type == "MaintenanceActivate":
+            threading.Thread(target=self.handle_maintenance_activate, args=(payload,), daemon=True).start()
+        elif c_type == "MaintenanceUpdate":
+            threading.Thread(target=self.handle_maintenance_update, args=(payload,), daemon=True).start()
+        elif c_type in ["MaintenanceDeactivate", "MaintenanceRecover"]:
+            threading.Thread(target=self.handle_maintenance_deactivate, args=(payload,), daemon=True).start()
         elif c_type in ["RestartAgent", "AgentRestart"]:
             threading.Thread(target=self.handle_restart_agent, args=(payload,), daemon=True).start()
         elif c_type in ["StopAgent", "AgentStop"]:
@@ -11117,6 +11131,381 @@ class CyberVPSAgent:
             except Exception as e:
                 print(f"[!] Error triggering OS shutdown: {e}")
         threading.Thread(target=_exec_shutdown, daemon=False).start()
+
+    # =========================================================================
+    # ADMIN MAINTENANCE MODE (Session Scoping, Honest Notice, ACL Protection)
+    # =========================================================================
+    def _is_maintenance_safe_path(self, raw_path):
+        if not raw_path or not isinstance(raw_path, str) or "\x00" in raw_path or ".." in raw_path:
+            return False
+        norm = os.path.normpath(raw_path.strip())
+        upper = norm.rstrip("\\/").upper() or norm.upper()
+        forbidden = {
+            "", "/", "\\", "C:", "C:\\", "C:/", "C:\\WINDOWS", "C:/WINDOWS",
+            "/BIN", "/SBIN", "/USR", "/ETC", "/BOOT", "/SYS", "/PROC", "/VAR", "/LIB"
+        }
+        return upper not in forbidden and norm.upper() not in forbidden
+
+    def _enumerate_os_sessions(self):
+        sessions = []
+        sys_os = platform.system()
+        if sys_os == "Windows":
+            try:
+                out = subprocess.check_output(["qwinsta"], timeout=4, creationflags=0x08000000).decode("utf-8", errors="ignore")
+                for line in out.splitlines()[1:]:
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        s_name = parts[0].replace(">", "").strip()
+                        s_user = parts[1] if len(parts) >= 3 and not parts[1].isdigit() else "Console"
+                        s_id = parts[2] if len(parts) >= 3 and not parts[1].isdigit() else parts[1]
+                        s_state = parts[3] if len(parts) >= 4 else (parts[2] if len(parts) >= 3 else "Active")
+                        if str(s_id).isdigit():
+                            sessions.append({
+                                "id": str(s_id),
+                                "session_name": s_name,
+                                "user": s_user,
+                                "state": s_state,
+                                "is_shared_rdp": ("rdp" in s_name.lower() or str(s_id) != "0")
+                            })
+            except Exception:
+                pass
+            if not sessions:
+                active_id = self._find_active_wts_session()
+                if active_id is not None:
+                    sessions.append({
+                        "id": str(active_id),
+                        "session_name": "Console",
+                        "user": os.environ.get("USERNAME") or "ActiveUser",
+                        "state": "Active",
+                        "is_shared_rdp": False
+                    })
+        else:
+            try:
+                out = subprocess.check_output(["who"], timeout=3).decode("utf-8", errors="ignore")
+                for idx, line in enumerate(out.splitlines()):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        sessions.append({
+                            "id": str(idx + 1),
+                            "session_name": parts[1],
+                            "user": parts[0],
+                            "state": "Active",
+                            "is_shared_rdp": True
+                        })
+            except Exception:
+                pass
+        return sessions
+
+    def _apply_maintenance_file_protection(self, paths_list, snapshot_id=None):
+        backups = {}
+        if os.path.exists(self.maintenance_acl_file):
+            try:
+                with open(self.maintenance_acl_file, "r", encoding="utf-8") as f:
+                    backups = json.load(f) or {}
+            except Exception:
+                backups = {}
+
+        entries = backups.get("entries", {})
+        protected_count = 0
+        errors = []
+        import stat as _stat
+
+        for raw_p in (paths_list or []):
+            if not self._is_maintenance_safe_path(raw_p):
+                errors.append(f"Rejected unsafe path: {raw_p}")
+                continue
+            target = os.path.abspath(raw_p)
+            if not os.path.exists(target):
+                errors.append(f"Path not found: {raw_p}")
+                continue
+
+            to_protect = []
+            if os.path.isfile(target):
+                to_protect.append(target)
+            elif os.path.isdir(target):
+                for root_d, _dirs, files_d in os.walk(target):
+                    for fn in files_d:
+                        fp = os.path.join(root_d, fn)
+                        to_protect.append(fp)
+                        if len(to_protect) >= 500:
+                            break
+                    if len(to_protect) >= 500:
+                        break
+                to_protect.append(target)
+
+            for item in to_protect:
+                try:
+                    st = os.stat(item)
+                    if item not in entries:
+                        entries[item] = {"mode": int(st.st_mode), "is_dir": os.path.isdir(item)}
+                    if os.path.isfile(item):
+                        if platform.system() == "Windows":
+                            os.chmod(item, _stat.S_IREAD)
+                        else:
+                            os.chmod(item, st.st_mode & ~(_stat.S_IWUSR | _stat.S_IWGRP | _stat.S_IWOTH))
+                    else:
+                        if platform.system() != "Windows":
+                            os.chmod(item, st.st_mode & ~(_stat.S_IWUSR | _stat.S_IWGRP | _stat.S_IWOTH))
+                    protected_count += 1
+                except Exception as e:
+                    errors.append(f"{item}: {e}")
+
+        backups["snapshot_id"] = snapshot_id or backups.get("snapshot_id") or ("acl_" + uuid.uuid4().hex[:8])
+        backups["entries"] = entries
+        backups["saved_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        try:
+            with open(self.maintenance_acl_file, "w", encoding="utf-8") as f:
+                json.dump(backups, f, indent=2)
+        except Exception:
+            pass
+        return {
+            "status": "protected" if protected_count > 0 else ("error" if errors else "inactive"),
+            "protected_count": protected_count,
+            "error": "; ".join(errors[:3]) if errors else None
+        }
+
+    def _restore_maintenance_file_protection(self):
+        if not os.path.exists(self.maintenance_acl_file):
+            return {"restored_count": 0, "errors": []}
+        restored = 0
+        errors = []
+        import stat as _stat
+        try:
+            with open(self.maintenance_acl_file, "r", encoding="utf-8") as f:
+                backups = json.load(f) or {}
+            entries = backups.get("entries", {})
+            # Restore files first, directories second
+            ordered = sorted(entries.items(), key=lambda kv: bool(kv[1].get("is_dir")))
+            for item, meta in ordered:
+                if not os.path.exists(item):
+                    continue
+                try:
+                    orig_mode = int(meta.get("mode", 0o644))
+                    if platform.system() == "Windows" and not meta.get("is_dir"):
+                        os.chmod(item, _stat.S_IWRITE | _stat.S_IREAD)
+                    os.chmod(item, orig_mode)
+                    restored += 1
+                except Exception as e:
+                    errors.append(f"{item}: {e}")
+            try:
+                os.remove(self.maintenance_acl_file)
+            except Exception:
+                pass
+        except Exception as e:
+            errors.append(str(e))
+        return {"restored_count": restored, "errors": errors}
+
+    def _write_local_maintenance_notice_html(self, payload):
+        title = str(payload.get("title") or "System Under Administrator Maintenance")
+        notice = str(payload.get("notice_message") or "Scheduled administrator maintenance is in progress.")
+        pct = int(payload.get("progress_pct", 15) or 15)
+        exp = str(payload.get("expires_at") or "")
+        safe = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        html = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>CyberVPS — {safe(title)}</title>
+<style>
+body{{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font-family:"Segoe UI",sans-serif;color:#f8fafc;background:radial-gradient(circle at 20% 20%,#0d47a1,#041630);}}
+.box{{width:min(680px,90vw);padding:2.5rem;border-radius:16px;background:rgba(7,22,48,.82);border:1px solid rgba(56,189,248,.4);text-align:center;}}
+.tag{{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(56,189,248,.16);color:#7dd3fc;font-size:12px;font-weight:700;letter-spacing:1px;margin-bottom:16px;}}
+.msg{{margin:16px 0;padding:14px;border-radius:10px;background:rgba(15,39,74,.75);line-height:1.5;}}
+.bar{{height:10px;background:rgba(255,255,255,.15);border-radius:999px;overflow:hidden;margin:14px 0;}}
+.fill{{height:100%;width:{max(0,min(100,pct))}%;background:linear-gradient(90deg,#0284c7,#38bdf8);}}
+</style></head><body>
+<div class="box">
+<div class="tag">CYBERVPS SPACE STATION · OFFICIAL MAINTENANCE NOTICE</div>
+<h1>{safe(title)}</h1>
+<div class="msg">{safe(notice)}</div>
+<div class="bar"><div class="fill"></div></div>
+<div>Progress: {pct}% · Timer: <span id="cd">{safe(exp) if exp else "Administrator Managed"}</span></div>
+</div>
+<script>
+var exp = {json.dumps(exp or None)};
+function tick(){{var el=document.getElementById("cd");if(!el||!exp)return;var d=Date.parse(exp)-Date.now();if(d<=0){{el.innerText="00:00";return;}}var s=Math.floor(d/1000),m=Math.floor(s/60),r=s%60;el.innerText=String(m).padStart(2,"0")+":"+String(r).padStart(2,"0");}}
+setInterval(tick,1000);tick();
+</script></body></html>"""
+        try:
+            with open(self.maintenance_notice_file, "w", encoding="utf-8") as f:
+                f.write(html)
+        except Exception:
+            pass
+
+    def _close_maintenance_notice_windows(self):
+        for pid in list(self.maintenance_notice_pids):
+            try:
+                if platform.system() == "Windows":
+                    subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=3, creationflags=0x08000000)
+                else:
+                    os.kill(pid, signal.SIGTERM)
+            except Exception:
+                pass
+        self.maintenance_notice_pids = []
+
+    def _reconcile_maintenance_on_startup(self):
+        try:
+            if os.path.exists(self.maintenance_state_file):
+                with open(self.maintenance_state_file, "r", encoding="utf-8") as f:
+                    st = json.load(f) or {}
+                exp = st.get("expires_at")
+                expired = False
+                if exp:
+                    try:
+                        import datetime as _dt
+                        exp_ts = _dt.datetime.fromisoformat(exp.replace("Z", "+00:00")).timestamp()
+                        if exp_ts <= time.time():
+                            expired = True
+                    except Exception:
+                        pass
+                if st.get("active") and expired:
+                    self._restore_maintenance_file_protection()
+                    try:
+                        os.remove(self.maintenance_state_file)
+                    except Exception:
+                        pass
+            elif os.path.exists(self.maintenance_acl_file):
+                self._restore_maintenance_file_protection()
+        except Exception:
+            pass
+
+    def handle_maintenance_sessions(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            sessions = self._enumerate_os_sessions()
+            is_session_0 = False
+            if platform.system() == "Windows":
+                try:
+                    import ctypes
+                    s = ctypes.c_ulong()
+                    if ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(s)):
+                        is_session_0 = (s.value == 0)
+                except Exception:
+                    pass
+            self.send_agent_event({
+                "type": "AgentRpcResponse",
+                "payload": {
+                    "request_id": req_id,
+                    "success": True,
+                    "result": {"sessions": sessions, "is_session_0": is_session_0, "source": "agent_live"}
+                }
+            })
+        except Exception as e:
+            self.send_agent_event({
+                "type": "AgentRpcResponse",
+                "payload": {"request_id": req_id, "success": False, "error": str(e)}
+            })
+
+    def handle_maintenance_activate(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            with self.maintenance_lock:
+                self._write_local_maintenance_notice_html(payload)
+                prot = payload.get("file_protection") or {}
+                prot_res = {"status": "inactive", "protected_count": 0, "error": None}
+                if prot.get("enabled") and prot.get("paths"):
+                    prot_res = self._apply_maintenance_file_protection(prot.get("paths"), prot.get("snapshot_id"))
+
+                state = {
+                    "active": True,
+                    "title": payload.get("title"),
+                    "notice_message": payload.get("notice_message"),
+                    "progress_pct": payload.get("progress_pct", 15),
+                    "started_at": payload.get("started_at"),
+                    "expires_at": payload.get("expires_at"),
+                    "target_sessions": payload.get("target_sessions") or [],
+                    "file_protection": prot_res
+                }
+                try:
+                    with open(self.maintenance_state_file, "w", encoding="utf-8") as f:
+                        json.dump(state, f, indent=2)
+                except Exception:
+                    pass
+
+                # Honest local notice launcher in active sessions when non-test GUI display exists
+                launched_notices = 0
+                if payload.get("launch_local_notice") and platform.system() == "Windows":
+                    target_ids = {str(s.get("id")) for s in (payload.get("target_sessions") or []) if isinstance(s, dict) and s.get("id")}
+                    if target_ids or payload.get("target_scope") == "all_shared":
+                        uri = "file:///" + self.maintenance_notice_file.replace("\\", "/")
+                        for cand_exe in ["msedge.exe", "chrome.exe"]:
+                            if shutil.which(cand_exe):
+                                launch_r = self.launch_interactive_desktop_process(f'"{cand_exe}" --app="{uri}" --start-fullscreen')
+                                if launch_r.get("success") and launch_r.get("pid"):
+                                    self.maintenance_notice_pids.append(int(launch_r["pid"]))
+                                    launched_notices += 1
+                                break
+
+            self.send_agent_event({
+                "type": "AgentRpcResponse",
+                "payload": {
+                    "request_id": req_id,
+                    "success": True,
+                    "result": {
+                        "active": True,
+                        "launched_notices": launched_notices,
+                        "notice_file": self.maintenance_notice_file,
+                        "file_protection": prot_res
+                    }
+                }
+            })
+        except Exception as e:
+            self.send_agent_event({
+                "type": "AgentRpcResponse",
+                "payload": {"request_id": req_id, "success": False, "error": str(e)}
+            })
+
+    def handle_maintenance_update(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            with self.maintenance_lock:
+                self._write_local_maintenance_notice_html(payload)
+                if os.path.exists(self.maintenance_state_file):
+                    try:
+                        with open(self.maintenance_state_file, "r", encoding="utf-8") as f:
+                            st = json.load(f) or {}
+                        st["notice_message"] = payload.get("notice_message", st.get("notice_message"))
+                        st["progress_pct"] = payload.get("progress_pct", st.get("progress_pct"))
+                        st["expires_at"] = payload.get("expires_at", st.get("expires_at"))
+                        with open(self.maintenance_state_file, "w", encoding="utf-8") as f:
+                            json.dump(st, f, indent=2)
+                    except Exception:
+                        pass
+            self.send_agent_event({
+                "type": "AgentRpcResponse",
+                "payload": {"request_id": req_id, "success": True, "result": {"updated": True}}
+            })
+        except Exception as e:
+            self.send_agent_event({
+                "type": "AgentRpcResponse",
+                "payload": {"request_id": req_id, "success": False, "error": str(e)}
+            })
+
+    def handle_maintenance_deactivate(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            with self.maintenance_lock:
+                self._close_maintenance_notice_windows()
+                restored = self._restore_maintenance_file_protection()
+                try:
+                    if os.path.exists(self.maintenance_state_file):
+                        os.remove(self.maintenance_state_file)
+                except Exception:
+                    pass
+            self.send_agent_event({
+                "type": "AgentRpcResponse",
+                "payload": {
+                    "request_id": req_id,
+                    "success": True,
+                    "result": {
+                        "active": False,
+                        "restored_count": restored.get("restored_count", 0),
+                        "errors": restored.get("errors", [])
+                    }
+                }
+            })
+        except Exception as e:
+            self.send_agent_event({
+                "type": "AgentRpcResponse",
+                "payload": {"request_id": req_id, "success": False, "error": str(e)}
+            })
 
     def handle_restart_agent(self, payload):
         req_id = payload.get("request_id")

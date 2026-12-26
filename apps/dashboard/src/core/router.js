@@ -15,6 +15,7 @@ class StationRouter {
       recovery: 'Disaster Recovery & Full-Wipe Re-Enrollment',
       apps: 'Application Discovery & Live Viewer',
       rdp: 'Remote Desktop (RDP / noVNC / RustDesk)',
+      maintenance: 'Admin Maintenance Mode',
       cluster: 'Multi-Backend HA Manager (Ender Dragon Mesh)',
       hosting: 'Custom Website & Application Hosting',
       wireguard: 'WireGuard Mesh Network & Infrastructure',

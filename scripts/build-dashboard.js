@@ -32,7 +32,8 @@ function build(options = {}) {
     'modules/infrastructure-view.js',
     'modules/path-registry-view.js',
     'modules/connection-graph-view.js',
-    'modules/cyber-control-view.js'
+    'modules/cyber-control-view.js',
+    'modules/maintenance-view.js'
   ];
 
   let bundledJs = '';

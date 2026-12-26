@@ -60,6 +60,8 @@ const { VaultProvider } = require('./core/vault-provider');
 const { StorageManager } = require('./storage/index');
 const { CyberControlManager } = require('./core/cyber-control-manager');
 const { createCyberControlHandler, handleCyberControlWsUpgrade } = require('./core/cyber-control-routes');
+const { MaintenanceManager } = require('./core/maintenance-manager');
+const { createMaintenanceHandler } = require('./core/maintenance-routes');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const correlationStore = new AsyncLocalStorage();
@@ -219,7 +221,8 @@ const db = {
   secretVault: new Map(), // key -> { key, encrypted, tag, iv, tags, updated_at }
   vectorClocks: new Map(), // node_id -> monotonic_seq
   clusterDeltas: [], // Array<{ origin_node_id, sequence, vector_clock, delta, timestamp }>
-  cyberControlConfigs: new Map() // machine_id -> { machine_id, mode, base_url, interactive_port, view_only_port }
+  cyberControlConfigs: new Map(), // machine_id -> { machine_id, mode, base_url, interactive_port, view_only_port }
+  maintenanceStates: new Map() // machine_id -> Admin Maintenance Mode state
 };
 
 const canaryRolloutManager = new CanaryRolloutManager({ db });
@@ -238,6 +241,40 @@ const handleCyberControlHttp = createCyberControlHandler({
   db,
   sendAgentRequest: (...args) => sendAgentRequest(...args),
   logAudit: (...args) => logAudit(...args)
+});
+const maintenanceManager = new MaintenanceManager({
+  db,
+  dataDir: process.env.DATA_DIR || path.join(__dirname, '../data'),
+  findMachine: (id) => findMachine(id),
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  savePersistentState: () => savePersistentState(),
+  logAudit: (...args) => logAudit(...args)
+});
+const handleMaintenanceHttp = createMaintenanceHandler({
+  maintenance: maintenanceManager,
+  verifyMutationOrigin: (req) => {
+    const origin = req.headers['origin'];
+    if (!origin) return { authorized: true };
+    try {
+      const originUrl = new URL(origin);
+      const hostHeader = (req.headers.host || '').toLowerCase();
+      const originHost = originUrl.host.toLowerCase();
+      const originHostname = originUrl.hostname.toLowerCase();
+      const trusted = new Set(['cyberdrivepro.github.io', 'localhost', '127.0.0.1', hostHeader, hostHeader.split(':')[0]]);
+      if (process.env.ALLOWED_ORIGINS) {
+        process.env.ALLOWED_ORIGINS.split(',').forEach(o => trusted.add(o.trim().toLowerCase()));
+      }
+      if (tunnelManager && tunnelManager.publicUrl) {
+        try { trusted.add(new URL(tunnelManager.publicUrl).hostname.toLowerCase()); } catch (_) {}
+      }
+      if (trusted.has(originHost) || trusted.has(originHostname) || originHostname === '127.0.0.1' || originHostname === 'localhost' || (db.domains && db.domains.has(originHostname))) {
+        return { authorized: true };
+      }
+      return { authorized: false, status: 403, error: `Forbidden: Untrusted Origin '${origin}'` };
+    } catch (_) {
+      return { authorized: false, status: 403, error: 'Forbidden: Malformed Origin header' };
+    }
+  }
 });
 
 const BOOTSTRAP_SECRET = process.env.BOOTSTRAP_SECRET || loadOrCreatePairingKey();
@@ -633,6 +670,13 @@ function loadPersistentState() {
           }
         }
       }
+      if (Array.isArray(data.maintenanceStates)) {
+        for (const ms of data.maintenanceStates) {
+          if (ms && ms.machine_id) {
+            db.maintenanceStates.set(ms.machine_id, ms);
+          }
+        }
+      }
       loadBackendInventoryState();
       console.log(`[*] Loaded persistent state: ${db.machines.size} machines, ${db.bridgeMappings.size} bridges, ${db.tunnels.size} tunnels, ${db.backends.size} backends, ${db.customBackends.size} custom backends, ${db.recoveryProfiles.size} recovery profiles`);
     } else {
@@ -673,6 +717,7 @@ function executeAtomicSave() {
       deletedBackends: Array.from(db.deletedBackends),
       pathOwnership: typeof pathEngine.dumpState === 'function' ? pathEngine.dumpState() : null,
       cyberControlConfigs: Array.from(db.cyberControlConfigs.values()).filter(cc => cc && !isTestMachine(cc.machine_id)),
+      maintenanceStates: Array.from(db.maintenanceStates.values()).filter(ms => ms && !isTestMachine(ms.machine_id)),
       saved_at: new Date().toISOString()
     };
 
@@ -801,6 +846,8 @@ function initDefaultPlatformState() {
 // Load state immediately on startup and initialize defaults
 loadPersistentState();
 initDefaultPlatformState();
+maintenanceManager.reconcileOnStartup();
+maintenanceManager.startWatcher(1000);
 
 function initControlPlanePathOwnership() {
   try {
@@ -1565,6 +1612,7 @@ function isViewerDeniedRequest(req) {
     '/api/v1/remote-desktop/',
     '/api/v1/desktop/',
     '/api/v1/cyber-control/',
+    '/api/v1/maintenance/',
     '/api/v1/security/pillar/',
     '/api/v1/auth/enrollment-tokens'
   ];
@@ -1756,6 +1804,7 @@ const PUBLIC_API_ALLOWLIST = new Set([
   '/api/v1/ota/download/universal-agent.py',
   '/api/v1/relay/event',
   '/api/v1/relay/poll',
+  '/api/v1/maintenance/public-status',
   // These 5 endpoints perform explicit verifyAdminAuthorization(req) after parsing JSON body tokens
   '/api/v1/terminal/token',
   '/api/v1/terminal/session',
@@ -1994,6 +2043,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/maintenance' && method === 'GET') {
+    await handleMaintenanceHttp(req, res, pathname, parsedUrl);
+    return;
+  }
+
   // CENTRALIZED ADMIN AUTHENTICATION GUARD FOR PROTECTED FLEET & PLATFORM APIS
   if ((pathname.startsWith('/api/v1/') || pathname === '/metrics') && !isPublicApiRoute(pathname)) {
     if (!requireAdminAuth(req, res)) {
@@ -2003,6 +2057,11 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.startsWith('/api/v1/cyber-control/')) {
     await handleCyberControlHttp(req, res, pathname, parsedUrl);
+    return;
+  }
+
+  if (pathname.startsWith('/api/v1/maintenance/')) {
+    await handleMaintenanceHttp(req, res, pathname, parsedUrl);
     return;
   }
 
@@ -11077,6 +11136,7 @@ wssRelay.on('connection', (ws, request) => {
             m.user_disconnected = false;
             m.last_seen = new Date().toISOString();
           }
+          maintenanceManager.onAgentConnected(machineId).catch(() => {});
 
           // Resume any held terminal sessions seamlessly!
           for (const [tId, tSess] of db.terminalSessions.entries()) {
