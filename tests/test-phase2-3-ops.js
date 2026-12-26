@@ -17,7 +17,7 @@ const { WebSocket } = require('ws');
 
 const PORT = parseInt(process.env.P23_TEST_PORT || '18097', 10);
 const PAIRING_KEY = 'test_pair_key_123';
-const ENROLL_TOKEN = 'test_enroll_p23_123';
+const ENROLL_TOKEN = process.env.ENROLLMENT_TOKEN || ('p23_tok_' + require('crypto').randomBytes(6).toString('hex'));
 
 function httpReq(urlStr, opts = {}) {
   return new Promise((resolve, reject) => {

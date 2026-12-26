@@ -18,7 +18,7 @@ const { WindowsPlatformCore } = require('../services/core/windows-platform-core'
 
 const PORT = parseInt(process.env.P69_TEST_PORT || '18099', 10);
 const PAIRING_KEY = 'test_pair_key_123';
-const ENROLL_TOKEN = 'test_enroll_p69_123';
+const ENROLL_TOKEN = process.env.ENROLLMENT_TOKEN || ('p69_tok_' + require('crypto').randomBytes(6).toString('hex'));
 
 function httpReq(urlStr, opts = {}) {
   return new Promise((resolve, reject) => {
