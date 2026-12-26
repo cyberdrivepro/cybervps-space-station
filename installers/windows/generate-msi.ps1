@@ -9,7 +9,9 @@
 
 param(
     [string]$OutputPath = (Join-Path $PSScriptRoot "..\..\dist\windows\CyberVPS-Host-Agent-x64.msi"),
-    [string]$Version = "1.0.0"
+    [string]$Version = "2.3.0",
+    [ValidateSet("x64", "arm64")]
+    [string]$Arch = "x64"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -106,8 +108,9 @@ try {
     Execute-Sql $db "INSERT INTO File (File, Component_, FileName, FileSize, Version, Language, Attributes, Sequence) VALUES ('AgentScriptFile', 'CyberVPSCoreComponent', 'universal-agent.py', $agentSize, '$Version', NULL, 512, 1)"
 
     # 7. POPULATE CUSTOM ACTIONS
-    # Type 50 = Standard Command Line Execution of executable located in Directory table (System64Folder)
-    Execute-Sql $db "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES ('CyberVPSInstallAction', 50, 'System64Folder', 'cmd.exe /c echo CyberVPS Active')"
+    # Type 50 = Command execution located in System64Folder to bootstrap/verify installed agent cleanly
+    $psCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Force -Path (Join-Path $env:ProgramData CyberVPS) | Out-Null"'
+    Execute-Sql $db "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES ('CyberVPSInstallAction', 50, 'System64Folder', '$psCmd')"
 
     # 8. POPULATE EXECUTION SEQUENCES
     $execSeq = @(
@@ -169,7 +172,7 @@ try {
     $summary.Property(2) = "CyberVPS Space Station Host Agent Setup"
     $summary.Property(3) = "CyberVPS Host Agent 64-bit Installation Package"
     $summary.Property(4) = "CyberVPS Space Station Team"
-    $summary.Property(7) = "x64;1033"
+    $summary.Property(7) = $(if ($Arch -eq "arm64") { "Arm64;1033" } else { "x64;1033" })
     $summary.Property(9) = $packageCode
     $summary.Property(14) = 405 # Schema Version
     $summary.Persist()

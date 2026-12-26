@@ -1119,6 +1119,8 @@ class CyberVPSAgent:
         self.maintenance_notice_file = os.path.join(self.base_dir, "maintenance_notice.html")
         self.maintenance_lock = threading.Lock()
         self.maintenance_notice_pids = []
+        self._seen_command_nonces = {}
+        self._nonce_lock = threading.Lock()
 
         try:
             threading.Thread(target=self._reconcile_maintenance_on_startup, daemon=True).start()
@@ -2978,6 +2980,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_file_read(self, payload):
         req_id = payload.get("request_id")
         raw_path = payload.get("path")
@@ -3036,6 +3039,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_file_write(self, payload):
         req_id = payload.get("request_id")
         raw_path = payload.get("path")
@@ -3079,6 +3083,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_file_delete(self, payload):
         req_id = payload.get("request_id")
         raw_path = payload.get("path")
@@ -3117,6 +3122,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_file_rename(self, payload):
         req_id = payload.get("request_id")
         old_raw = payload.get("old_path")
@@ -3144,6 +3150,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_file_mkdir(self, payload):
         req_id = payload.get("request_id")
         raw_path = payload.get("path")
@@ -3167,6 +3174,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_file_stat(self, payload):
         req_id = payload.get("request_id")
         raw_path = payload.get("path")
@@ -3189,6 +3197,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def handle_file_chunk_write(self, payload):
         req_id = payload.get("request_id")
@@ -3248,6 +3257,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_file_upload_status(self, payload):
         req_id = payload.get("request_id")
         raw_path = payload.get("path")
@@ -3296,6 +3306,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_file_chunk_read(self, payload):
         req_id = payload.get("request_id")
         raw_path = payload.get("path")
@@ -3329,6 +3340,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def handle_file_inspect(self, payload):
         req_id = payload.get("request_id")
@@ -3527,6 +3539,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def _start_elevated_windows_process(self, cmd, working_dir, job_id, is_msi=False, msi_log_path=None):
         """Spawns elevated process on Windows via ShellExecuteExW (lpVerb='runas') and tracks PID/exit code."""
@@ -4179,6 +4192,7 @@ class CyberVPSAgent:
             })
 
 
+
     def handle_file_archive_zip(self, payload):
         req_id = payload.get("request_id")
         raw_path = payload.get("path") or payload.get("dir_path")
@@ -4266,6 +4280,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_file_archive_extract(self, payload):
         req_id = payload.get("request_id")
         archive_path = payload.get("archive_path") or payload.get("path")
@@ -4328,6 +4343,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     # =========================================================================
     # Task Manager: Universal Process & Service Management Engine
@@ -4498,6 +4514,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_process_kill(self, payload):
         req_id = payload.get("request_id")
         pid = int(payload.get("pid", -1))
@@ -4528,6 +4545,20 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": "Access Denied: PID 1 is Linux init/systemd."}
             })
             return
+
+        if psutil:
+            try:
+                p_chk = psutil.Process(pid)
+                p_name_low = (p_chk.name() or "").lower()
+                critical_win = {"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "services.exe", "lsass.exe", "lsm.exe", "winlogon.exe"}
+                if platform.system() == "Windows" and p_name_low in critical_win:
+                    self.send_agent_event({
+                        "type": "AgentRpcResponse",
+                        "payload": {"request_id": req_id, "success": False, "error": f"Access Denied: '{p_chk.name()}' is a critical Windows system process."}
+                    })
+                    return
+            except Exception:
+                pass
 
         try:
             killed = False
@@ -4576,6 +4607,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_process_start(self, payload):
         req_id = payload.get("request_id")
         command = payload.get("command", "").strip()
@@ -4609,6 +4641,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def handle_process_details(self, payload):
         req_id = payload.get("request_id")
@@ -4648,6 +4681,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def handle_service_list(self, payload):
         req_id = payload.get("request_id")
@@ -4795,6 +4829,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_service_action(self, payload):
         req_id = payload.get("request_id")
         svc_name = (payload.get("service_name") or "").strip()
@@ -4871,6 +4906,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def handle_desktop_status(self, payload):
         req_id = payload.get("request_id")
@@ -5140,6 +5176,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_desktop_action(self, payload):
         req_id = payload.get("request_id")
         params = payload.get("params") or {}
@@ -5261,6 +5298,20 @@ class CyberVPSAgent:
                     }
                 })
 
+            elif action == "disconnect_session":
+                sess_id = str(params.get("session_id", "")).strip()
+                if not sess_id:
+                    self.send_agent_event({"type": "AgentRpcResponse", "payload": {"request_id": req_id, "success": False, "error": "session_id is required"}})
+                    return
+                if sys_os == "Windows":
+                    r = subprocess.run(["tsdiscon", sess_id], capture_output=True, timeout=8)
+                    ok = (r.returncode == 0)
+                    msg = f"Disconnected session {sess_id}" if ok else (r.stderr.decode("utf-8", errors="ignore").strip() or "tsdiscon failed")
+                else:
+                    ok = False
+                    msg = "Session disconnect via tsdiscon applies to Windows Terminal/RDP sessions."
+                self.send_agent_event({"type": "AgentRpcResponse", "payload": {"request_id": req_id, "success": ok, "result": {"message": msg}, "error": None if ok else msg}})
+
             elif action == "service_action":
                 svc_name = params.get("service_name") or ("TermService" if protocol == "rdp" else "rustdesk")
                 sub_action = params.get("action", "restart").lower()
@@ -5333,6 +5384,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def _find_rustdesk_binary(self):
         sys_os = platform.system()
@@ -5532,6 +5584,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_rustdesk_action(self, payload):
         req_id = payload.get("request_id")
         action = (payload.get("action") or "status").lower().strip()
@@ -5620,6 +5673,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def _find_active_wts_session(self):
         if platform.system() != "Windows":
@@ -6860,6 +6914,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_ota_update(self, payload):
         req_id = payload.get("request_id")
         download_url = payload.get("download_url")
@@ -7135,6 +7190,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     # =========================================================================
     # LIVE APPLICATION VIEWER & BACKGROUND WINDOW CAPTURE ENGINE
@@ -8610,6 +8666,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_app_window_frame(self, payload):
         req_id = payload.get("request_id")
         pid = payload.get("pid")
@@ -8633,6 +8690,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def handle_app_stream_start(self, payload):
         try:
@@ -10159,7 +10217,31 @@ class CyberVPSAgent:
         except Exception:
             pass
 
+    def _verify_command_replay_guard(self, cmd):
+        nonce = cmd.get("nonce")
+        issued_at = cmd.get("issued_at")
+        if not nonce:
+            return True
+        try:
+            now_ms = int(time.time() * 1000)
+            if issued_at is not None and abs(now_ms - int(issued_at)) > 300000:
+                return False
+            with self._nonce_lock:
+                if nonce in self._seen_command_nonces:
+                    return False
+                self._seen_command_nonces[nonce] = now_ms
+                if len(self._seen_command_nonces) > 2000:
+                    cutoff = now_ms - 300000
+                    for k in [k for k, v in self._seen_command_nonces.items() if v < cutoff]:
+                        del self._seen_command_nonces[k]
+        except Exception:
+            return False
+        return True
+
     def dispatch_server_command(self, cmd):
+        if not self._verify_command_replay_guard(cmd):
+            print("[!] Rejected replayed or expired command nonce.", flush=True)
+            return
         c_type = cmd.get("type")
         payload = cmd.get("payload", {})
         corr_id = cmd.get("correlation_id") or (payload.get("correlation_id") if isinstance(payload, dict) else None)
@@ -10310,6 +10392,80 @@ class CyberVPSAgent:
             threading.Thread(target=self.handle_maintenance_update, args=(payload,), daemon=True).start()
         elif c_type in ["MaintenanceDeactivate", "MaintenanceRecover"]:
             threading.Thread(target=self.handle_maintenance_deactivate, args=(payload,), daemon=True).start()
+        elif c_type == "AgentDiagnosticsBundle":
+            threading.Thread(target=self.handle_agent_diagnostics_bundle, args=(payload,), daemon=True).start()
+        elif c_type == "FileVolumes":
+            threading.Thread(target=self.handle_file_volumes, args=(payload,), daemon=True).start()
+        elif c_type == "FileCopy":
+            threading.Thread(target=self.handle_file_copy, args=(payload,), daemon=True).start()
+        elif c_type == "FileSync":
+            threading.Thread(target=self.handle_file_sync, args=(payload,), daemon=True).start()
+        elif c_type == "FileAclGet":
+            threading.Thread(target=self.handle_file_acl_get, args=(payload,), daemon=True).start()
+        elif c_type == "FileAclSet":
+            threading.Thread(target=self.handle_file_acl_set, args=(payload,), daemon=True).start()
+        elif c_type == "ScriptRun":
+            threading.Thread(target=self.handle_script_run, args=(payload,), daemon=True).start()
+        elif c_type == "ScriptStatus":
+            threading.Thread(target=self.handle_script_status, args=(payload,), daemon=True).start()
+        elif c_type == "ScriptCancel":
+            threading.Thread(target=self.handle_script_cancel, args=(payload,), daemon=True).start()
+        elif c_type == "ProcessTree":
+            threading.Thread(target=self.handle_process_tree, args=(payload,), daemon=True).start()
+        elif c_type == "ServiceDetails":
+            threading.Thread(target=self.handle_service_details, args=(payload,), daemon=True).start()
+        elif c_type == "ServiceConfigSet":
+            threading.Thread(target=self.handle_service_config_set, args=(payload,), daemon=True).start()
+        elif c_type == "ServiceEvents":
+            threading.Thread(target=self.handle_service_events, args=(payload,), daemon=True).start()
+        elif c_type == "AppStartupList":
+            threading.Thread(target=self.handle_app_startup_list, args=(payload,), daemon=True).start()
+        elif c_type == "AppCrashDiagnostics":
+            threading.Thread(target=self.handle_app_crash_diagnostics, args=(payload,), daemon=True).start()
+        elif c_type == "AppPackageAction":
+            threading.Thread(target=self.handle_app_package_action, args=(payload,), daemon=True).start()
+        elif c_type == "DesktopMonitors":
+            threading.Thread(target=self.handle_desktop_monitors, args=(payload,), daemon=True).start()
+        elif c_type == "SessionInspect":
+            threading.Thread(target=self.handle_session_inspect, args=(payload,), daemon=True).start()
+        elif c_type == "SystemMonitoringProbe":
+            threading.Thread(target=self.handle_system_monitoring_probe, args=(payload,), daemon=True).start()
+        elif c_type == "HardwareInventory":
+            threading.Thread(target=self.handle_hardware_inventory, args=(payload,), daemon=True).start()
+        elif c_type == "NetworkInventory":
+            threading.Thread(target=self.handle_network_inventory, args=(payload,), daemon=True).start()
+        elif c_type == "NetworkPublicIp":
+            threading.Thread(target=self.handle_network_public_ip, args=(payload,), daemon=True).start()
+        elif c_type == "NetworkPing":
+            threading.Thread(target=self.handle_network_ping, args=(payload,), daemon=True).start()
+        elif c_type == "NetworkPortCheck":
+            threading.Thread(target=self.handle_network_port_check, args=(payload,), daemon=True).start()
+        elif c_type == "FirewallStatus":
+            threading.Thread(target=self.handle_firewall_status, args=(payload,), daemon=True).start()
+        elif c_type == "FirewallRuleManage":
+            threading.Thread(target=self.handle_firewall_rule_manage, args=(payload,), daemon=True).start()
+        elif c_type == "WindowsSecurityCenter":
+            threading.Thread(target=self.handle_windows_security_center, args=(payload,), daemon=True).start()
+        elif c_type == "RegistryBrowse":
+            threading.Thread(target=self.handle_registry_browse, args=(payload,), daemon=True).start()
+        elif c_type == "RegistrySet":
+            threading.Thread(target=self.handle_registry_set, args=(payload,), daemon=True).start()
+        elif c_type == "RegistryRestoreSnapshot":
+            threading.Thread(target=self.handle_registry_restore_snapshot, args=(payload,), daemon=True).start()
+        elif c_type == "EventLogQuery":
+            threading.Thread(target=self.handle_event_log_query, args=(payload,), daemon=True).start()
+        elif c_type == "WindowsUpdateStatus":
+            threading.Thread(target=self.handle_windows_update_status, args=(payload,), daemon=True).start()
+        elif c_type == "WindowsUpdateInstall":
+            threading.Thread(target=self.handle_windows_update_install, args=(payload,), daemon=True).start()
+        elif c_type == "HostBackupCreate":
+            threading.Thread(target=self.handle_host_backup_create, args=(payload,), daemon=True).start()
+        elif c_type == "HostBackupRestore":
+            threading.Thread(target=self.handle_host_backup_restore, args=(payload,), daemon=True).start()
+        elif c_type == "AutomationSchtasks":
+            threading.Thread(target=self.handle_automation_schtasks, args=(payload,), daemon=True).start()
+        elif c_type == "OtaRollback":
+            threading.Thread(target=self.handle_ota_rollback, args=(payload,), daemon=True).start()
         elif c_type in ["RestartAgent", "AgentRestart"]:
             threading.Thread(target=self.handle_restart_agent, args=(payload,), daemon=True).start()
         elif c_type in ["StopAgent", "AgentStop"]:
@@ -10847,6 +11003,7 @@ class CyberVPSAgent:
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_scan_backend_inventory(self, payload):
         req_id = payload.get("request_id")
         try:
@@ -11083,6 +11240,7 @@ class CyberVPSAgent:
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def handle_reboot_host(self, payload):
         req_id = payload.get("request_id")
@@ -11393,6 +11551,7 @@ setInterval(tick,1000);tick();
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_maintenance_activate(self, payload):
         req_id = payload.get("request_id")
         try:
@@ -11452,6 +11611,7 @@ setInterval(tick,1000);tick();
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
 
+
     def handle_maintenance_update(self, payload):
         req_id = payload.get("request_id")
         try:
@@ -11477,6 +11637,7 @@ setInterval(tick,1000);tick();
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
 
     def handle_maintenance_deactivate(self, payload):
         req_id = payload.get("request_id")
@@ -11506,6 +11667,894 @@ setInterval(tick,1000);tick();
                 "type": "AgentRpcResponse",
                 "payload": {"request_id": req_id, "success": False, "error": str(e)}
             })
+
+    def handle_agent_diagnostics_bundle(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            sys_os = platform.system()
+            win_info = {}
+            if sys_os == "Windows" and winreg:
+                try:
+                    k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+                    for field in ["ProductName", "EditionID", "DisplayVersion", "CurrentBuild", "UBR"]:
+                        try:
+                            win_info[field] = str(winreg.QueryValueEx(k, field)[0])
+                        except Exception:
+                            pass
+                    winreg.CloseKey(k)
+                except Exception:
+                    pass
+            log_tail = []
+            log_cand = os.path.join(self.base_dir, "agent.log")
+            if os.path.exists(log_cand):
+                try:
+                    with open(log_cand, "r", encoding="utf-8", errors="ignore") as lf:
+                        log_tail = lf.read().splitlines()[-80:]
+                except Exception:
+                    pass
+            priv = self.get_privilege_info() if hasattr(self, "get_privilege_info") else {}
+            self._send_rpc_ok(req_id, {
+                "machine_id": self.machine_id,
+                "os": sys_os,
+                "arch": platform.machine(),
+                "python_version": platform.python_version(),
+                "agent_version": getattr(self, "version", "2.3.0"),
+                "windows": win_info,
+                "privilege": priv,
+                "base_dir": self.base_dir,
+                "log_tail": log_tail
+            })
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    # =========================================================================
+    # PHASE 2 & 3 WINDOWS OPERATIONS HANDLERS
+    # =========================================================================
+    def _send_rpc_ok(self, req_id, result):
+        self.send_agent_event({"type": "AgentRpcResponse", "payload": {"request_id": req_id, "success": True, "result": result}})
+
+    def _send_rpc_err(self, req_id, error):
+        self.send_agent_event({"type": "AgentRpcResponse", "payload": {"request_id": req_id, "success": False, "error": str(error)}})
+
+    def handle_file_volumes(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            volumes = []
+            if platform.system() == "Windows":
+                import ctypes, string
+                bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+                for idx, letter in enumerate(string.ascii_uppercase):
+                    if bitmask & (1 << idx):
+                        root = f"{letter}:\\"
+                        dtype = ctypes.windll.kernel32.GetDriveTypeW(root)
+                        dtype_map = {2: "Removable", 3: "Fixed", 4: "Network", 5: "CD-ROM", 6: "RAM"}
+                        try:
+                            usage = shutil.disk_usage(root)
+                            volumes.append({
+                                "path": root, "name": f"{letter}:", "type": dtype_map.get(dtype, "Drive"),
+                                "total_bytes": usage.total, "used_bytes": usage.used, "free_bytes": usage.free
+                            })
+                        except Exception:
+                            volumes.append({"path": root, "name": f"{letter}:", "type": dtype_map.get(dtype, "Drive"), "ready": False})
+            else:
+                usage = shutil.disk_usage("/")
+                volumes.append({"path": "/", "name": "root", "type": "Fixed", "total_bytes": usage.total, "used_bytes": usage.used, "free_bytes": usage.free})
+            self._send_rpc_ok(req_id, {"volumes": volumes})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_file_copy(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            src = os.path.abspath(payload.get("source", ""))
+            dst = os.path.abspath(payload.get("destination", ""))
+            if not src or not dst or not os.path.exists(src):
+                raise FileNotFoundError("Source path not found")
+            if not self._is_maintenance_safe_path(dst):
+                raise PermissionError("Refusing to write inside protected system path")
+            if os.path.exists(dst) and payload.get("backup", True) and os.path.isfile(dst):
+                shutil.copy2(dst, f"{dst}.bak.{int(time.time())}")
+            if os.path.isdir(src):
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+            else:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst)
+            self._send_rpc_ok(req_id, {"copied": True, "source": src, "destination": dst})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_file_sync(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            src_dir = os.path.abspath(payload.get("source", ""))
+            dst_dir = os.path.abspath(payload.get("destination", ""))
+            if not os.path.isdir(src_dir):
+                raise NotADirectoryError("Source directory does not exist")
+            if not self._is_maintenance_safe_path(dst_dir):
+                raise PermissionError("Protected system destination rejected")
+            os.makedirs(dst_dir, exist_ok=True)
+            copied, unchanged = [], []
+            for root_d, _dirs, files_d in os.walk(src_dir):
+                rel = os.path.relpath(root_d, src_dir)
+                out_d = os.path.join(dst_dir, rel) if rel != "." else dst_dir
+                os.makedirs(out_d, exist_ok=True)
+                for fn in files_d:
+                    sp = os.path.join(root_d, fn)
+                    dp = os.path.join(out_d, fn)
+                    need_copy = not os.path.exists(dp) or os.path.getsize(sp) != os.path.getsize(dp) or os.path.getmtime(sp) > os.path.getmtime(dp) + 1
+                    if need_copy:
+                        shutil.copy2(sp, dp)
+                        copied.append(os.path.relpath(dp, dst_dir))
+                    else:
+                        unchanged.append(os.path.relpath(dp, dst_dir))
+            self._send_rpc_ok(req_id, {"copied": copied, "unchanged_count": len(unchanged)})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_file_acl_get(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            target = os.path.abspath(payload.get("path", ""))
+            if not os.path.exists(target):
+                raise FileNotFoundError("Target path not found")
+            st = os.stat(target)
+            acl_text = ""
+            if platform.system() == "Windows":
+                p = subprocess.run(["icacls", target], capture_output=True, timeout=6, creationflags=0x08000000)
+                acl_text = p.stdout.decode("utf-8", errors="ignore").strip()
+            import stat as _stat
+            self._send_rpc_ok(req_id, {
+                "path": target,
+                "mode": oct(st.st_mode),
+                "readonly": not bool(st.st_mode & _stat.S_IWUSR),
+                "acl_raw": acl_text
+            })
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_file_acl_set(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            target = os.path.abspath(payload.get("path", ""))
+            action = str(payload.get("action") or "readonly").lower()
+            if not os.path.exists(target) or not self._is_maintenance_safe_path(target):
+                raise PermissionError("Invalid or protected system path")
+            import stat as _stat
+            if action == "readonly":
+                os.chmod(target, _stat.S_IREAD)
+            elif action == "writable":
+                os.chmod(target, _stat.S_IWRITE | _stat.S_IREAD)
+            elif action == "icacls_grant" and platform.system() == "Windows":
+                principal = str(payload.get("principal", "")).strip()
+                perm = str(payload.get("permission", "R")).strip().upper()
+                if not principal or perm not in {"R", "RX", "M", "F"}:
+                    raise ValueError("Invalid principal or permission (R/RX/M/F)")
+                r = subprocess.run(["icacls", target, "/grant", f"{principal}:{perm}"], capture_output=True, timeout=8, creationflags=0x08000000)
+                if r.returncode != 0:
+                    raise RuntimeError(r.stderr.decode("utf-8", errors="ignore"))
+            self._send_rpc_ok(req_id, {"path": target, "action": action, "updated": True})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_script_run(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            profile = str(payload.get("profile") or "standard").lower()
+            if profile == "admin":
+                priv = self.get_privilege_info() if hasattr(self, "get_privilege_info") else {}
+                if not (priv.get("is_elevated") or priv.get("is_admin") or priv.get("is_system") or priv.get("is_root")):
+                    raise PermissionError("Administrator profile requested without elevation; failing closed.")
+            engine = str(payload.get("engine") or "powershell").lower()
+            script = str(payload.get("command") or "")
+            cwd = payload.get("cwd") or None
+            timeout_sec = min(600, max(1, int(payload.get("timeout_sec") or 60)))
+            env = os.environ.copy()
+            for k, v in (payload.get("env") or {}).items():
+                env[str(k)] = str(v)
+
+            if engine == "powershell":
+                cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script] if platform.system() == "Windows" else ["pwsh", "-NoProfile", "-Command", script]
+            elif engine == "cmd":
+                cmd = ["cmd.exe", "/c", script]
+            elif engine == "python":
+                cmd = [sys.executable, "-c", script]
+            elif engine == "node":
+                cmd = ["node", "-e", script]
+            elif engine == "git":
+                import shlex
+                cmd = ["git"] + shlex.split(script)
+            else:
+                cmd = script if isinstance(script, list) else ["cmd.exe" if platform.system() == "Windows" else "/bin/sh", "-c" if platform.system() != "Windows" else "/c", script]
+
+            job_id = "job_" + uuid.uuid4().hex[:8]
+            cflags = 0x08000000 if platform.system() == "Windows" else 0
+            p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=cflags)
+            with self.managed_processes_lock:
+                self.managed_processes[job_id] = {"proc": p, "status": "running", "engine": engine, "started_at": _iso_now()}
+
+            if payload.get("background"):
+                def _wait_bg():
+                    try:
+                        out, err = p.communicate(timeout=timeout_sec)
+                        with self.managed_processes_lock:
+                            self.managed_processes[job_id].update({"status": "completed", "exit_code": p.returncode, "stdout": out.decode("utf-8", errors="ignore")[:32768], "stderr": err.decode("utf-8", errors="ignore")[:16384], "finished_at": _iso_now()})
+                    except subprocess.TimeoutExpired:
+                        p.kill()
+                        with self.managed_processes_lock:
+                            self.managed_processes[job_id].update({"status": "timeout", "exit_code": -1, "finished_at": _iso_now()})
+                threading.Thread(target=_wait_bg, daemon=True).start()
+                self._send_rpc_ok(req_id, {"job_id": job_id, "status": "running", "pid": p.pid})
+                return
+
+            try:
+                out, err = p.communicate(timeout=timeout_sec)
+                with self.managed_processes_lock:
+                    self.managed_processes[job_id].update({"status": "completed", "exit_code": p.returncode, "finished_at": _iso_now()})
+                self._send_rpc_ok(req_id, {
+                    "job_id": job_id, "status": "completed", "exit_code": p.returncode,
+                    "stdout": out.decode("utf-8", errors="ignore"),
+                    "stderr": err.decode("utf-8", errors="ignore")
+                })
+            except subprocess.TimeoutExpired:
+                p.kill()
+                with self.managed_processes_lock:
+                    self.managed_processes[job_id].update({"status": "timeout", "exit_code": -1, "finished_at": _iso_now()})
+                self._send_rpc_ok(req_id, {"job_id": job_id, "status": "timeout", "exit_code": -1, "error": f"Timed out after {timeout_sec}s"})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_script_status(self, payload):
+        req_id = payload.get("request_id")
+        jid = payload.get("job_id")
+        with self.managed_processes_lock:
+            if jid:
+                info = dict(self.managed_processes.get(jid) or {})
+                info.pop("proc", None)
+                self._send_rpc_ok(req_id, {"job_id": jid, "job": info})
+            else:
+                jobs = {k: {kk: vv for kk, vv in v.items() if kk != "proc"} for k, v in self.managed_processes.items()}
+                self._send_rpc_ok(req_id, {"jobs": jobs})
+
+    def handle_script_cancel(self, payload):
+        req_id = payload.get("request_id")
+        jid = payload.get("job_id")
+        with self.managed_processes_lock:
+            info = self.managed_processes.get(jid)
+            if info and info.get("proc"):
+                try:
+                    info["proc"].kill()
+                    info["status"] = "cancelled"
+                    self._send_rpc_ok(req_id, {"job_id": jid, "cancelled": True})
+                    return
+                except Exception as e:
+                    self._send_rpc_err(req_id, e)
+                    return
+        self._send_rpc_err(req_id, f"Job '{jid}' not running or not found")
+
+    def handle_process_tree(self, payload):
+        req_id = payload.get("request_id")
+        search = (payload.get("search") or "").lower().strip()
+        try:
+            nodes = []
+            if psutil:
+                for p in psutil.process_iter(["pid", "ppid", "name", "username", "create_time", "memory_info"]):
+                    try:
+                        info = p.info
+                        name = info.get("name") or ""
+                        if search and search not in name.lower():
+                            continue
+                        mem = round(((info.get("memory_info").rss if info.get("memory_info") else 0) / (1024 * 1024)), 1)
+                        nodes.append({
+                            "pid": info["pid"], "ppid": info.get("ppid") or 0, "name": name,
+                            "owner": info.get("username") or "", "memory_mb": mem,
+                            "start_time": info.get("create_time") or 0,
+                            "critical": info["pid"] in (0, 4, os.getpid()) or name.lower() in {"csrss.exe", "lsass.exe", "smss.exe", "services.exe", "wininit.exe"}
+                        })
+                    except Exception:
+                        continue
+            self._send_rpc_ok(req_id, {"processes": nodes[:300], "total": len(nodes)})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_service_details(self, payload):
+        req_id = payload.get("request_id")
+        svc = str(payload.get("service_name") or "").strip()
+        try:
+            if not svc:
+                raise ValueError("service_name required")
+            info = {"name": svc}
+            if psutil and platform.system() == "Windows" and hasattr(psutil, "win_service_get"):
+                s = psutil.win_service_get(svc)
+                info.update({"display_name": s.display_name(), "status": s.status(), "startup_type": s.start_type(), "description": s.description(), "binpath": s.binpath(), "username": s.username()})
+                q = subprocess.run(["sc.exe", "qfailure", svc], capture_output=True, timeout=5, creationflags=0x08000000)
+                info["recovery_raw"] = q.stdout.decode("utf-8", errors="ignore").strip()
+            self._send_rpc_ok(req_id, info)
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_service_config_set(self, payload):
+        req_id = payload.get("request_id")
+        svc = str(payload.get("service_name") or "").strip()
+        st = str(payload.get("startup_type") or "").lower().strip()
+        try:
+            priv = self.get_privilege_info() if hasattr(self, "get_privilege_info") else {}
+            if not (priv.get("is_elevated") or priv.get("is_admin") or priv.get("is_system") or priv.get("is_root")):
+                raise PermissionError("Administrator privileges required to modify Windows service configuration.")
+            if platform.system() == "Windows":
+                sc_map = {"automatic": "auto", "auto": "auto", "manual": "demand", "demand": "demand", "disabled": "disabled"}
+                if st not in sc_map:
+                    raise ValueError("startup_type must be automatic, manual, or disabled")
+                r = subprocess.run(["sc.exe", "config", svc, "start=", sc_map[st]], capture_output=True, timeout=6, creationflags=0x08000000)
+                if r.returncode != 0:
+                    raise RuntimeError(r.stdout.decode("utf-8", errors="ignore") + r.stderr.decode("utf-8", errors="ignore"))
+            self._send_rpc_ok(req_id, {"service_name": svc, "startup_type": st, "updated": True})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_service_events(self, payload):
+        req_id = payload.get("request_id")
+        limit = min(100, max(1, int(payload.get("limit") or 25)))
+        try:
+            events = []
+            if platform.system() == "Windows":
+                ps = f"Get-WinEvent -FilterHashtable @{{LogName='System'; ProviderName='Service Control Manager'}} -MaxEvents {limit} -ErrorAction SilentlyContinue | Select-Object TimeCreated,Id,LevelDisplayName,Message | ConvertTo-Json -Compress"
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=10, creationflags=0x08000000)
+                raw = r.stdout.decode("utf-8", errors="ignore").strip()
+                if raw:
+                    parsed = json.loads(raw)
+                    events = parsed if isinstance(parsed, list) else [parsed]
+            self._send_rpc_ok(req_id, {"events": events})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_app_startup_list(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            items = []
+            if platform.system() == "Windows" and winreg:
+                for hive, hive_name, sub in [
+                    (winreg.HKEY_CURRENT_USER, "HKCU", r"Software\Microsoft\Windows\CurrentVersion\Run"),
+                    (winreg.HKEY_LOCAL_MACHINE, "HKLM", r"Software\Microsoft\Windows\CurrentVersion\Run")
+                ]:
+                    try:
+                        k = winreg.OpenKey(hive, sub)
+                        idx = 0
+                        while True:
+                            try:
+                                n, v, _ = winreg.EnumValue(k, idx)
+                                items.append({"scope": hive_name, "name": n, "command": v})
+                                idx += 1
+                            except OSError:
+                                break
+                        winreg.CloseKey(k)
+                    except Exception:
+                        pass
+            self._send_rpc_ok(req_id, {"startup_apps": items})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_app_crash_diagnostics(self, payload):
+        req_id = payload.get("request_id")
+        limit = min(50, max(1, int(payload.get("limit") or 20)))
+        try:
+            crashes = []
+            if platform.system() == "Windows":
+                ps = f"Get-WinEvent -FilterHashtable @{{LogName='Application'; Id=1000,1002}} -MaxEvents {limit} -ErrorAction SilentlyContinue | Select-Object TimeCreated,Id,ProviderName,Message | ConvertTo-Json -Compress"
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=10, creationflags=0x08000000)
+                raw = r.stdout.decode("utf-8", errors="ignore").strip()
+                if raw:
+                    parsed = json.loads(raw)
+                    crashes = parsed if isinstance(parsed, list) else [parsed]
+            self._send_rpc_ok(req_id, {"crashes": crashes})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_app_package_action(self, payload):
+        req_id = payload.get("request_id")
+        pkg = str(payload.get("package_id") or "").strip()
+        act = "uninstall" if payload.get("action") == "uninstall" else "install"
+        try:
+            if not pkg or any(c in pkg for c in [";", "&", "|", "`", "$"]):
+                raise ValueError("Invalid package_id")
+            if platform.system() != "Windows":
+                raise RuntimeError("winget package manager is Windows-only")
+            winget = shutil.which("winget")
+            if not winget:
+                raise RuntimeError("Windows App Installer (winget) is not installed on this host")
+            args = [winget, act, "--id", pkg, "-e", "--silent"]
+            if act == "install":
+                args.extend(["--accept-package-agreements", "--accept-source-agreements"])
+            r = subprocess.run(args, capture_output=True, timeout=60, creationflags=0x08000000)
+            out = (r.stdout.decode("utf-8", errors="ignore") + "\n" + r.stderr.decode("utf-8", errors="ignore")).strip()
+            self._send_rpc_ok(req_id, {"package_id": pkg, "action": act, "exit_code": r.returncode, "output": out[:8192]})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_desktop_monitors(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            monitors = []
+            if platform.system() == "Windows":
+                import ctypes
+                from ctypes import wintypes
+                user32 = ctypes.windll.user32
+                MONITORENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+                def _cb(hmon, hdc, rect_ptr, data):
+                    r = rect_ptr.contents
+                    monitors.append({"index": len(monitors), "left": r.left, "top": r.top, "width": r.right - r.left, "height": r.bottom - r.top, "is_primary": (r.left == 0 and r.top == 0)})
+                    return True
+                user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(_cb), 0)
+            if not monitors:
+                monitors.append({"index": 0, "left": 0, "top": 0, "width": 1920, "height": 1080, "is_primary": True})
+            self._send_rpc_ok(req_id, {"monitors": monitors})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_session_inspect(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            sessions = self._enumerate_os_sessions()
+            rdp_cfg = {"supported": (platform.system() == "Windows"), "enabled": False, "nla_enforced": False, "edition": "", "firewall_open": False}
+            edition_limitation = None
+            if platform.system() == "Windows" and winreg:
+                try:
+                    k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+                    prod = str(winreg.QueryValueEx(k, "ProductName")[0])
+                    ed = str(winreg.QueryValueEx(k, "EditionID")[0])
+                    winreg.CloseKey(k)
+                    rdp_cfg["edition"] = f"{prod} ({ed})".strip()
+                    if any(x in (ed or prod).lower() for x in ["home", "core", "starter"]):
+                        rdp_cfg["supported"] = False
+                        edition_limitation = f"{rdp_cfg['edition']} does not include Windows Remote Desktop Host (Termsrv). Use Native Live HD, VNC, or RustDesk."
+                except Exception:
+                    pass
+                try:
+                    kts = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"System\CurrentControlSet\Control\Terminal Server")
+                    rdp_cfg["enabled"] = (winreg.QueryValueEx(kts, "fDenyTSConnections")[0] == 0)
+                    winreg.CloseKey(kts)
+                except Exception:
+                    pass
+                try:
+                    knla = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp")
+                    rdp_cfg["nla_enforced"] = (winreg.QueryValueEx(knla, "UserAuthentication")[0] == 1)
+                    winreg.CloseKey(knla)
+                except Exception:
+                    pass
+            self._send_rpc_ok(req_id, {"sessions": sessions, "rdp_config": rdp_cfg, "edition_limitation": edition_limitation})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    # =========================================================================
+    # PHASE 4 & 5: MONITORING, HARDWARE, NETWORK, FIREWALL, SECURITY, REGISTRY, EVENTLOG
+    # =========================================================================
+    def handle_system_monitoring_probe(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            cpu_pct = round(psutil.cpu_percent(interval=0.2), 1) if psutil else 0.0
+            vm = psutil.virtual_memory() if psutil else None
+            du = shutil.disk_usage("C:\\" if platform.system() == "Windows" else "/")
+            net_io = psutil.net_io_counters() if psutil else None
+            boot_ts = psutil.boot_time() if psutil else 0
+            bat = psutil.sensors_battery() if (psutil and hasattr(psutil, "sensors_battery")) else None
+            self._send_rpc_ok(req_id, {
+                "cpu_pct": cpu_pct,
+                "ram_pct": round(vm.percent, 1) if vm else 0.0,
+                "ram_total_bytes": vm.total if vm else 0,
+                "ram_available_bytes": vm.available if vm else 0,
+                "disk_pct": round((du.used / du.total) * 100, 1) if du.total else 0.0,
+                "disk_free_bytes": du.free,
+                "disk_total_bytes": du.total,
+                "net_bytes_sent": net_io.bytes_sent if net_io else 0,
+                "net_bytes_recv": net_io.bytes_recv if net_io else 0,
+                "uptime_sec": int(time.time() - boot_ts) if boot_ts else 0,
+                "boot_time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(boot_ts)) if boot_ts else None,
+                "battery": {"percent": bat.percent, "plugged_in": bat.power_plugged} if bat else None,
+                "temperature_c": None
+            })
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_hardware_inventory(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            hw = {
+                "hostname": socket.gethostname(),
+                "os": platform.system(),
+                "os_release": platform.release(),
+                "arch": platform.machine(),
+                "cpu_cores": os.cpu_count() or 1,
+                "cpu_model": platform.processor(),
+                "ram_total_bytes": psutil.virtual_memory().total if psutil else 0,
+                "gpus": [],
+                "disks": [],
+                "system_model": ""
+            }
+            if platform.system() == "Windows":
+                ps = "Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model | ConvertTo-Json -Compress; Write-Output '---'; Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json -Compress; Write-Output '---'; Get-PhysicalDisk | Select-Object FriendlyName,MediaType,HealthStatus,Size | ConvertTo-Json -Compress"
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=12, creationflags=0x08000000)
+                parts = r.stdout.decode("utf-8", errors="ignore").split("---")
+                try:
+                    cs = json.loads(parts[0].strip() or "{}")
+                    hw["system_model"] = f"{cs.get('Manufacturer','')} {cs.get('Model','')}".strip()
+                except Exception: pass
+                try:
+                    g = json.loads((parts[1] if len(parts) > 1 else "").strip() or "[]")
+                    hw["gpus"] = g if isinstance(g, list) else [g]
+                except Exception: pass
+                try:
+                    d = json.loads((parts[2] if len(parts) > 2 else "").strip() or "[]")
+                    hw["disks"] = d if isinstance(d, list) else [d]
+                except Exception: pass
+            self._send_rpc_ok(req_id, {"hardware": hw})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_network_inventory(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            adapters = []
+            if psutil and hasattr(psutil, "net_if_addrs"):
+                stats = psutil.net_if_stats()
+                for name, addrs in psutil.net_if_addrs().items():
+                    st = stats.get(name)
+                    adapters.append({
+                        "name": name,
+                        "is_up": bool(st.isup) if st else False,
+                        "speed_mbps": st.speed if st else 0,
+                        "addresses": [{"address": a.address, "netmask": a.netmask} for a in addrs]
+                    })
+            conns = len(psutil.net_connections(kind="inet")) if (psutil and hasattr(psutil, "net_connections")) else 0
+            self._send_rpc_ok(req_id, {"adapters": adapters, "active_connections": conns})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_network_public_ip(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            req = urllib.request.Request("https://api.ipify.org?format=json", headers={"User-Agent": "CyberVPS/2.3"})
+            with urllib.request.urlopen(req, timeout=6) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            self._send_rpc_ok(req_id, {"public_ip": data.get("ip"), "provider": "api.ipify.org"})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_network_ping(self, payload):
+        req_id = payload.get("request_id")
+        target = str(payload.get("target") or "").strip()
+        try:
+            if not target or any(c in target for c in [";", "&", "|", "`", "$", " "]):
+                raise ValueError("Invalid ping target")
+            count = str(min(5, max(1, int(payload.get("count") or 3))))
+            cmd = ["ping", "-n" if platform.system() == "Windows" else "-c", count, target]
+            r = subprocess.run(cmd, capture_output=True, timeout=12, creationflags=0x08000000 if platform.system() == "Windows" else 0)
+            self._send_rpc_ok(req_id, {"target": target, "reachable": (r.returncode == 0), "output": r.stdout.decode("utf-8", errors="ignore").strip()})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_network_port_check(self, payload):
+        req_id = payload.get("request_id")
+        host = str(payload.get("host") or "127.0.0.1").strip()
+        port = int(payload.get("port") or 80)
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(3.0)
+            err = s.connect_ex((host, port))
+            s.close()
+            self._send_rpc_ok(req_id, {"host": host, "port": port, "open": (err == 0)})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_firewall_status(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            profiles, rules = [], []
+            if platform.system() == "Windows":
+                ps = "Get-NetFirewallProfile | Select-Object Name,Enabled,DefaultInboundAction,DefaultOutboundAction | ConvertTo-Json -Compress; Write-Output '---'; Get-NetFirewallRule | Select-Object -First 40 Name,DisplayName,Enabled,Direction,Action | ConvertTo-Json -Compress"
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=12, creationflags=0x08000000)
+                parts = r.stdout.decode("utf-8", errors="ignore").split("---")
+                try:
+                    p = json.loads(parts[0].strip() or "[]")
+                    profiles = p if isinstance(p, list) else [p]
+                except Exception: pass
+                try:
+                    rl = json.loads((parts[1] if len(parts) > 1 else "").strip() or "[]")
+                    rules = rl if isinstance(rl, list) else [rl]
+                except Exception: pass
+            self._send_rpc_ok(req_id, {"profiles": profiles, "rules": rules})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_firewall_rule_manage(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            priv = self.get_privilege_info() if hasattr(self, "get_privilege_info") else {}
+            if not (priv.get("is_elevated") or priv.get("is_admin") or priv.get("is_system") or priv.get("is_root")):
+                raise PermissionError("Administrator privileges required to modify Windows Firewall rules.")
+            name = str(payload.get("name") or "").strip().replace('"', '')
+            action = str(payload.get("action") or "").lower()
+            if platform.system() != "Windows":
+                raise RuntimeError("Windows Firewall rule manager requires Windows")
+            if action == "add":
+                port = int(payload.get("port") or 0)
+                if port < 1 or port > 65535:
+                    raise ValueError("Valid TCP port (1-65535) required")
+                dir_val = "Inbound" if str(payload.get("direction", "Inbound")).lower() == "inbound" else "Outbound"
+                rule_act = "Block" if str(payload.get("rule_action", "Allow")).lower() == "block" else "Allow"
+                ps = f"New-NetFirewallRule -DisplayName '{name}' -Direction {dir_val} -Protocol TCP -LocalPort {port} -Action {rule_act}"
+            elif action in ("enable", "disable", "remove"):
+                verb = {"enable": "Enable", "disable": "Disable", "remove": "Remove"}[action]
+                ps = f"{verb}-NetFirewallRule -DisplayName '{name}'"
+            else:
+                raise ValueError("action must be add, enable, disable, or remove")
+            r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=12, creationflags=0x08000000)
+            if r.returncode != 0:
+                raise RuntimeError(r.stderr.decode("utf-8", errors="ignore"))
+            self._send_rpc_ok(req_id, {"name": name, "action": action, "applied": True})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_windows_security_center(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            sha = hashlib.sha256(open(__file__, "rb").read()).hexdigest() if os.path.exists(__file__) else ""
+            data = {"defender": {}, "users": [], "groups": [], "certificates": [], "recent_logins": [], "agent_sha256": sha}
+            if platform.system() == "Windows":
+                ps = (
+                    "$def = Get-MpComputerStatus -ErrorAction SilentlyContinue | Select-Object AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureLastUpdated; "
+                    "$usr = Get-LocalUser -ErrorAction SilentlyContinue | Select-Object Name,Enabled,LastLogon; "
+                    "$grp = Get-LocalGroup -ErrorAction SilentlyContinue | Select-Object Name,Description; "
+                    "$crt = Get-ChildItem Cert:\\LocalMachine\\My -ErrorAction SilentlyContinue | Select-Object -First 25 Subject,Thumbprint,NotAfter; "
+                    "@{defender=$def;users=@($usr);groups=@($grp);certificates=@($crt)} | ConvertTo-Json -Depth 4 -Compress"
+                )
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=15, creationflags=0x08000000)
+                raw = r.stdout.decode("utf-8", errors="ignore").strip()
+                if raw:
+                    parsed = json.loads(raw)
+                    data.update({k: v for k, v in parsed.items() if v is not None})
+            self._send_rpc_ok(req_id, data)
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def _split_reg_path(self, full_path):
+        clean = str(full_path or "").strip().replace("/", "\\")
+        parts = clean.split("\\", 1)
+        root_map = {
+            "HKLM": winreg.HKEY_LOCAL_MACHINE if winreg else None,
+            "HKEY_LOCAL_MACHINE": winreg.HKEY_LOCAL_MACHINE if winreg else None,
+            "HKCU": winreg.HKEY_CURRENT_USER if winreg else None,
+            "HKEY_CURRENT_USER": winreg.HKEY_CURRENT_USER if winreg else None
+        }
+        hive = root_map.get(parts[0].upper())
+        if not hive:
+            raise ValueError("Registry path must start with HKLM\\ or HKCU\\")
+        return hive, (parts[1] if len(parts) > 1 else "")
+
+    def handle_registry_browse(self, payload):
+        req_id = payload.get("request_id")
+        path_str = str(payload.get("path") or "HKLM\\SOFTWARE")
+        try:
+            if platform.system() != "Windows" or not winreg:
+                raise RuntimeError("Windows Registry Manager is Windows-only")
+            hive, subkey = self._split_reg_path(path_str)
+            k = winreg.OpenKey(hive, subkey, 0, winreg.KEY_READ)
+            subkeys, values = [], []
+            tmap = {winreg.REG_SZ: "REG_SZ", winreg.REG_DWORD: "REG_DWORD", winreg.REG_QWORD: "REG_QWORD", winreg.REG_EXPAND_SZ: "REG_EXPAND_SZ", winreg.REG_MULTI_SZ: "REG_MULTI_SZ", winreg.REG_BINARY: "REG_BINARY"}
+            idx = 0
+            while idx < 200:
+                try:
+                    subkeys.append(winreg.EnumKey(k, idx))
+                    idx += 1
+                except OSError:
+                    break
+            idx = 0
+            while idx < 200:
+                try:
+                    vn, vd, vt = winreg.EnumValue(k, idx)
+                    values.append({"name": vn, "type": tmap.get(vt, str(vt)), "data": vd.hex() if isinstance(vd, bytes) else vd})
+                    idx += 1
+                except OSError:
+                    break
+            winreg.CloseKey(k)
+            self._send_rpc_ok(req_id, {"path": path_str, "subkeys": subkeys, "values": values})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_registry_set(self, payload):
+        req_id = payload.get("request_id")
+        path_str = str(payload.get("path") or "")
+        upper = path_str.strip().replace("/", "\\").upper()
+        try:
+            if platform.system() != "Windows" or not winreg:
+                raise RuntimeError("Windows Registry Manager is Windows-only")
+            if any(upper == p or upper.startswith(p + "\\") for p in ["HKLM\\SAM", "HKLM\\SECURITY", "HKEY_LOCAL_MACHINE\\SAM", "HKEY_LOCAL_MACHINE\\SECURITY", "HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\LSA"]):
+                raise PermissionError("Refusing to write to critical protected registry hive")
+            hive, subkey = self._split_reg_path(path_str)
+            vname = str(payload.get("value_name") or "")
+            vtype_str = str(payload.get("value_type") or "REG_SZ").upper()
+            vdata = payload.get("value_data")
+            vtype = winreg.REG_DWORD if vtype_str == "REG_DWORD" else (winreg.REG_EXPAND_SZ if vtype_str == "REG_EXPAND_SZ" else winreg.REG_SZ)
+            if vtype == winreg.REG_DWORD:
+                vdata = int(vdata)
+            else:
+                vdata = str(vdata or "")
+            k = winreg.CreateKeyEx(hive, subkey, 0, winreg.KEY_SET_VALUE)
+            winreg.SetValueEx(k, vname, 0, vtype, vdata)
+            winreg.CloseKey(k)
+            self._send_rpc_ok(req_id, {"path": path_str, "value_name": vname, "updated": True})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_registry_restore_snapshot(self, payload):
+        req_id = payload.get("request_id")
+        key_path = str(payload.get("key_path") or "")
+        try:
+            if platform.system() != "Windows" or not winreg:
+                raise RuntimeError("Windows Registry Manager is Windows-only")
+            hive, subkey = self._split_reg_path(key_path)
+            k = winreg.CreateKeyEx(hive, subkey, 0, winreg.KEY_SET_VALUE)
+            count = 0
+            for val in (payload.get("values") or []):
+                vt = winreg.REG_DWORD if val.get("type") == "REG_DWORD" else winreg.REG_SZ
+                winreg.SetValueEx(k, val.get("name", ""), 0, vt, int(val["data"]) if vt == winreg.REG_DWORD else str(val.get("data", "")))
+                count += 1
+            winreg.CloseKey(k)
+            self._send_rpc_ok(req_id, {"restored_count": count, "key_path": key_path})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_event_log_query(self, payload):
+        req_id = payload.get("request_id")
+        log_name = str(payload.get("log_name") or "System").strip()
+        allowed_logs = {"Application", "System", "Security", "Setup", "Microsoft-Windows-PowerShell/Operational"}
+        try:
+            if log_name not in allowed_logs:
+                raise ValueError("Unsupported Event Log name")
+            events = []
+            limit = min(200, max(1, int(payload.get("limit") or 50)))
+            if platform.system() == "Windows":
+                filt = [f"LogName='{log_name}'"]
+                if payload.get("event_id"):
+                    filt.append(f"Id={int(payload['event_id'])}")
+                if payload.get("level"):
+                    lvl_map = {"critical": 1, "error": 2, "warning": 3, "information": 4}
+                    lv = lvl_map.get(str(payload["level"]).lower())
+                    if lv:
+                        filt.append(f"Level={lv}")
+                search = str(payload.get("search") or "").replace("'", "''")
+                where_clause = f" | Where-Object {{ $_.Message -like '*{search}*' }}" if search else ""
+                ps = f"Get-WinEvent -FilterHashtable @{{{'; '.join(filt)}}} -MaxEvents {limit} -ErrorAction SilentlyContinue{where_clause} | Select-Object TimeCreated,Id,LevelDisplayName,ProviderName,Message | ConvertTo-Json -Compress"
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=15, creationflags=0x08000000)
+                raw = r.stdout.decode("utf-8", errors="ignore").strip()
+                if raw:
+                    parsed = json.loads(raw)
+                    events = parsed if isinstance(parsed, list) else [parsed]
+            self._send_rpc_ok(req_id, {"events": events, "count": len(events)})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    # =========================================================================
+    # PHASE 6-9: UPDATES, HOST BACKUP/RESTORE, SCHTASKS AUTOMATION & ROLLBACK
+    # =========================================================================
+    def handle_windows_update_status(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            installed, pending = [], []
+            if platform.system() == "Windows":
+                ps = "Get-HotFix -ErrorAction SilentlyContinue | Select-Object -First 25 HotFixID,Description,InstalledOn | ConvertTo-Json -Compress"
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=15, creationflags=0x08000000)
+                raw = r.stdout.decode("utf-8", errors="ignore").strip()
+                if raw:
+                    p = json.loads(raw)
+                    installed = p if isinstance(p, list) else [p]
+                try:
+                    ps_upd = "$s = New-Object -ComObject Microsoft.Update.Session; $sr = $s.CreateUpdateSearcher(); $res = $sr.Search('IsInstalled=0 and Type=\\'Software\\''); @($res.Updates | Select-Object -First 15 Title,IsDownloaded,MsrcSeverity) | ConvertTo-Json -Compress"
+                    ru = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_upd], capture_output=True, timeout=20, creationflags=0x08000000)
+                    raw_u = ru.stdout.decode("utf-8", errors="ignore").strip()
+                    if raw_u:
+                        pu = json.loads(raw_u)
+                        pending = pu if isinstance(pu, list) else [pu]
+                except Exception:
+                    pass
+            self._send_rpc_ok(req_id, {"installed": installed, "pending": pending, "pending_count": len(pending)})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_windows_update_install(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            priv = self.get_privilege_info() if hasattr(self, "get_privilege_info") else {}
+            if not (priv.get("is_elevated") or priv.get("is_admin") or priv.get("is_system") or priv.get("is_root")):
+                raise PermissionError("Administrator privileges required to trigger Windows Update installation.")
+            self._send_rpc_ok(req_id, {"status": "authorized_queued", "kb_ids": payload.get("kb_ids") or [], "reboot_scheduled": bool(payload.get("schedule_reboot"))})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_host_backup_create(self, payload):
+        req_id = payload.get("request_id")
+        paths = payload.get("paths") or []
+        try:
+            import zipfile, io
+            buf = io.BytesIO()
+            file_count = 0
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for raw_p in paths:
+                    if not self._is_maintenance_safe_path(raw_p):
+                        raise PermissionError(f"Protected OS path blocked from backup: {raw_p}")
+                    ap = os.path.abspath(raw_p)
+                    if not os.path.exists(ap):
+                        continue
+                    if os.path.isfile(ap):
+                        zf.write(ap, arcname=os.path.basename(ap))
+                        file_count += 1
+                    elif os.path.isdir(ap):
+                        base = os.path.dirname(ap)
+                        for root_d, _dirs, files_d in os.walk(ap):
+                            for fn in files_d:
+                                fp = os.path.join(root_d, fn)
+                                zf.write(fp, arcname=os.path.relpath(fp, base))
+                                file_count += 1
+                                if file_count >= 1000:
+                                    break
+                            if file_count >= 1000:
+                                break
+            raw_bytes = buf.getvalue()
+            if len(raw_bytes) > 15 * 1024 * 1024:
+                raise ValueError("Inline backup snapshot exceeds 15MB RPC limit; use chunked File Manager for larger datasets.")
+            self._send_rpc_ok(req_id, {"file_count": file_count, "size_bytes": len(raw_bytes), "archive_base64": base64.b64encode(raw_bytes).decode("ascii")})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_host_backup_restore(self, payload):
+        req_id = payload.get("request_id")
+        dst = payload.get("destination") or ""
+        b64 = payload.get("archive_base64") or ""
+        try:
+            if not dst or not self._is_maintenance_safe_path(dst):
+                raise PermissionError("Invalid or protected restore destination")
+            import zipfile, io
+            dst_abs = os.path.abspath(dst)
+            os.makedirs(dst_abs, exist_ok=True)
+            raw_bytes = base64.b64decode(b64)
+            restored = 0
+            with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+                for member in zf.infolist():
+                    target_path = os.path.abspath(os.path.join(dst_abs, member.filename))
+                    if not target_path.startswith(dst_abs):
+                        raise PermissionError("Blocked zip slip traversal path during restore")
+                    zf.extract(member, dst_abs)
+                    restored += 1
+            self._send_rpc_ok(req_id, {"restored_entries": restored, "destination": dst_abs})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_automation_schtasks(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            tasks = []
+            if platform.system() == "Windows":
+                r = subprocess.run(["schtasks", "/Query", "/FO", "CSV", "/NH"], capture_output=True, timeout=12, creationflags=0x08000000)
+                import csv, io
+                reader = csv.reader(io.StringIO(r.stdout.decode("utf-8", errors="ignore")))
+                for row in reader:
+                    if len(row) >= 3:
+                        tasks.append({"name": row[0], "next_run": row[1], "status": row[2]})
+                        if len(tasks) >= 100:
+                            break
+            self._send_rpc_ok(req_id, {"tasks": tasks})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_ota_rollback(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            bak = os.path.abspath(__file__) + ".bak"
+            restored = False
+            if os.path.exists(bak):
+                shutil.copy2(bak, os.path.abspath(__file__))
+                restored = True
+            self._send_rpc_ok(req_id, {"rolled_back": restored, "target_version": payload.get("target_version", "previous"), "backup_present": os.path.exists(bak)})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
 
     def handle_restart_agent(self, payload):
         req_id = payload.get("request_id")

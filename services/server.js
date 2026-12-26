@@ -62,6 +62,10 @@ const { CyberControlManager } = require('./core/cyber-control-manager');
 const { createCyberControlHandler, handleCyberControlWsUpgrade } = require('./core/cyber-control-routes');
 const { MaintenanceManager } = require('./core/maintenance-manager');
 const { createMaintenanceHandler } = require('./core/maintenance-routes');
+const { WindowsPlatformCore } = require('./core/windows-platform-core');
+const { createWindowsOpsHandler } = require('./core/windows-ops-routes');
+const { createWindowsInfraHandler } = require('./core/windows-infra-routes');
+const { createWindowsLifecycleHandler } = require('./core/windows-lifecycle-routes');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const correlationStore = new AsyncLocalStorage();
@@ -249,6 +253,36 @@ const maintenanceManager = new MaintenanceManager({
   sendAgentRequest: (...args) => sendAgentRequest(...args),
   savePersistentState: () => savePersistentState(),
   logAudit: (...args) => logAudit(...args)
+});
+const windowsPlatformCore = new WindowsPlatformCore({
+  db,
+  findMachine: (id) => findMachine(id),
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  savePersistentState: () => savePersistentState(),
+  logAudit: (...args) => logAudit(...args),
+  getSecret: () => process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY || (tunnelManager && tunnelManager.pairingKey) || ''
+});
+const handleWindowsOpsHttp = createWindowsOpsHandler({
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  findMachine: (id) => findMachine(id),
+  db,
+  logAudit: (...args) => logAudit(...args)
+});
+const handleWindowsInfraHttp = createWindowsInfraHandler({
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  findMachine: (id) => findMachine(id),
+  db,
+  logAudit: (...args) => logAudit(...args),
+  savePersistentState: () => savePersistentState()
+});
+const handleWindowsLifecycleHttp = createWindowsLifecycleHandler({
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  findMachine: (id) => findMachine(id),
+  db,
+  logAudit: (...args) => logAudit(...args),
+  savePersistentState: () => savePersistentState(),
+  windowsPlatformCore,
+  dataDir: process.env.DATA_DIR || path.join(__dirname, '../data')
 });
 const handleMaintenanceHttp = createMaintenanceHandler({
   maintenance: maintenanceManager,
@@ -1614,6 +1648,13 @@ function isViewerDeniedRequest(req) {
     '/api/v1/cyber-control/',
     '/api/v1/maintenance/',
     '/api/v1/security/pillar/',
+    '/api/v1/registry/',
+    '/api/v1/eventviewer/',
+    '/api/v1/backups/',
+    '/api/v1/updates/',
+    '/api/v1/firewall/',
+    '/api/v1/automation/',
+    '/api/v1/agents/',
     '/api/v1/auth/enrollment-tokens'
   ];
   return !isReadMethod || blockedPrefixes.some(prefix => reqPath.startsWith(prefix));
@@ -1910,8 +1951,26 @@ function getAuthRateLimitBucket(pathname, method) {
   return null;
 }
 
-// HTTP Server
-const server = http.createServer(async (req, res) => {
+// HTTP / Optional TLS + mTLS Server
+const _tlsCertPath = process.env.CYBERVPS_TLS_CERT;
+const _tlsKeyPath = process.env.CYBERVPS_TLS_KEY;
+let server;
+if (_tlsCertPath && _tlsKeyPath && fs.existsSync(_tlsCertPath) && fs.existsSync(_tlsKeyPath)) {
+  const tlsOpts = {
+    cert: fs.readFileSync(_tlsCertPath),
+    key: fs.readFileSync(_tlsKeyPath)
+  };
+  if (process.env.CYBERVPS_MTLS_CA && fs.existsSync(process.env.CYBERVPS_MTLS_CA)) {
+    tlsOpts.ca = fs.readFileSync(process.env.CYBERVPS_MTLS_CA);
+    tlsOpts.requestCert = true;
+    tlsOpts.rejectUnauthorized = process.env.CYBERVPS_MTLS_REQUIRE === 'true';
+  }
+  server = https.createServer(tlsOpts);
+  console.log('[*] CyberVPS TLS/mTLS server listener enabled.');
+} else {
+  server = http.createServer();
+}
+server.on('request', async (req, res) => {
   const parsedUrl = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
   const pathname = parsedUrl.pathname;
   const method = req.method;
@@ -2062,6 +2121,31 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.startsWith('/api/v1/maintenance/')) {
     await handleMaintenanceHttp(req, res, pathname, parsedUrl);
+    return;
+  }
+
+  if (await handleWindowsOpsHttp(req, res, pathname, parsedUrl)) {
+    return;
+  }
+
+  if (await handleWindowsInfraHttp(req, res, pathname, parsedUrl)) {
+    return;
+  }
+
+  if (await handleWindowsLifecycleHttp(req, res, pathname, parsedUrl)) {
+    return;
+  }
+
+  if (pathname.startsWith('/api/v1/agents/') && pathname.endsWith('/diagnostics-bundle') && (method === 'GET' || method === 'POST')) {
+    const mId = decodeURIComponent(pathname.slice('/api/v1/agents/'.length, -'/diagnostics-bundle'.length));
+    try {
+      const bundle = await windowsPlatformCore.generateDiagnosticsBundle(mId);
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(bundle, null, 2));
+    } catch (err) {
+      res.writeHead(err.statusCode || 500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
     return;
   }
 
@@ -12565,17 +12649,18 @@ function handleAgentMessage(ws, msg) {
 }
 
 function sendServerCommand(machineId, cmd) {
+  const signedCmd = windowsPlatformCore.signCommand(cmd);
   const agentWs = getAgentSocket(machineId);
   if (agentWs && agentWs.readyState === WebSocket.OPEN) {
     try {
-      agentWs.send(JSON.stringify(cmd));
+      agentWs.send(JSON.stringify(signedCmd));
       return true;
     } catch (err) {
       logAudit('send_command_error', 'server', machineId, `Failed to send command over active WebSocket: ${err.message}`, 'warning');
     }
   }
   if (!db.pendingCommands.has(machineId)) db.pendingCommands.set(machineId, []);
-  db.pendingCommands.get(machineId).push(cmd);
+  db.pendingCommands.get(machineId).push(signedCmd);
   return false;
 }
 

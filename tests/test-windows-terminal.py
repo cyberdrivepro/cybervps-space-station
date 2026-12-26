@@ -55,7 +55,13 @@ print(f"  ✅ Terminal session started. Backend: {backend}")
 print("\n[Step 2] Testing real output & persistent state...")
 events.clear()
 agent.write_terminal_input(session_id, '$cvpsSecret = 8899\r\n')
-time.sleep(0.15)
+wait_set = time.time()
+while time.time() - wait_set < 4.0:
+    time.sleep(0.15)
+    cur = "".join(e["payload"]["data"] for e in events if e.get("type") == "TerminalOutput")
+    if "8899" in cur and cur.rstrip().endswith(">"):
+        break
+time.sleep(0.25)
 agent.write_terminal_input(session_id, 'Write-Output "SECRET_VAL_$cvpsSecret"\r\n')
 start_w = time.time()
 output_chunks = ""

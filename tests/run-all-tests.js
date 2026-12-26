@@ -2186,6 +2186,30 @@ async function runTests() {
   assert(mntOut.includes('ALL ADMIN MAINTENANCE MODE TESTS PASSED'), 'Admin Maintenance Mode tests must pass');
   console.log('  ✅ Admin Maintenance Mode (Notice Screen, Session Scoping, Bypass Audit, ACL Restore, Expiry & Recovery) verified.');
 
+  // [TEST 66] Testing Phase 1 Windows Agent Core, Migrations 004, Signed Command Replay & Diagnostics Bundle...
+  console.log('\n[TEST 66] Testing Phase 1 Windows Agent Core & Diagnostics...');
+  const p1Out = execSync(`node "${require('path').join(__dirname, 'test-phase1-agent-core.js')}"`, { encoding: 'utf-8' });
+  assert(p1Out.includes('PHASE 1 VERIFIED'), 'Phase 1 tests must pass');
+  console.log('  ✅ Phase 1 Migration 004, HMAC/Nonce Replay Guard & Diagnostics Bundle verified.');
+
+  // [TEST 67] Testing Phases 2 & 3 Windows Ops (Volumes, Copy, Sync, ACLs, Script Engine, Process Tree, Monitors, Sessions)...
+  console.log('\n[TEST 67] Testing Phases 2 & 3 Windows Operations & Session Manager...');
+  const p23Out = execSync(`node "${require('path').join(__dirname, 'test-phase2-3-ops.js')}"`, { encoding: 'utf-8' });
+  assert(p23Out.includes('PHASES 2 & 3 VERIFIED'), 'Phases 2 & 3 tests must pass');
+  console.log('  ✅ Phases 2 & 3 Files, Scripts, Processes, Services, Monitors & RDP Sessions verified.');
+
+  // [TEST 68] Testing Phases 4 & 5 Infrastructure (Monitoring/Alerts, Hardware, Network/Firewall, Security Center, Registry, EventViewer)...
+  console.log('\n[TEST 68] Testing Phases 4 & 5 Infrastructure, Security & Registry...');
+  const p45Out = execSync(`node "${require('path').join(__dirname, 'test-phase4-5-infra.js')}"`, { encoding: 'utf-8' });
+  assert(p45Out.includes('PHASES 4 & 5 VERIFIED'), 'Phases 4 & 5 tests must pass');
+  console.log('  ✅ Phases 4 & 5 Monitoring, Hardware, Network/Firewall, Security Center, Registry & Event Viewer verified.');
+
+  // [TEST 69] Testing Phases 6-9 Lifecycle (Windows Updates, ZIP Backups, Automation, 1200-Device Fleet Scale, Rollback)...
+  console.log('\n[TEST 69] Testing Phases 6-9 Updates, Backups, Automation, Fleet Scale & Rollback...');
+  const p69Out = execSync(`node "${require('path').join(__dirname, 'test-phase6-9-lifecycle.js')}"`, { encoding: 'utf-8' });
+  assert(p69Out.includes('PHASES 6-9 VERIFIED'), 'Phases 6-9 tests must pass');
+  console.log('  ✅ Phases 6-9 Windows Update, ZIP Backups, Automation, 1,200-Device Fleet & OTA Rollback verified.');
+
   // Clean up
   winBridge.stop();
   agentWs.close();

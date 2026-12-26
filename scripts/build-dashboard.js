@@ -33,7 +33,8 @@ function build(options = {}) {
     'modules/path-registry-view.js',
     'modules/connection-graph-view.js',
     'modules/cyber-control-view.js',
-    'modules/maintenance-view.js'
+    'modules/maintenance-view.js',
+    'modules/windows-platform-views.js'
   ];
 
   let bundledJs = '';
