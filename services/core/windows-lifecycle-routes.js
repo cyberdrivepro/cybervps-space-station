@@ -49,6 +49,111 @@ function createWindowsLifecycleHandler(deps) {
   if (!db.automationJobs) db.automationJobs = new Map();
   if (!db.automationRuns) db.automationRuns = [];
 
+  async function executeAutomationJob(job, targetId, triggeredBy = 'admin') {
+    const m = requireMachine(targetId);
+    const runId = 'run_' + crypto.randomBytes(4).toString('hex');
+    const runRec = {
+      id: runId,
+      job_id: job.id,
+      machine_id: m.id,
+      job_type: job.job_type,
+      triggered_by: triggeredBy,
+      status: 'running',
+      started_at: new Date().toISOString()
+    };
+    db.automationRuns.unshift(runRec);
+    if (db.automationRuns.length > 500) db.automationRuns.length = 500;
+    if (savePersistentState) savePersistentState();
+
+    try {
+      let result;
+      if (job.job_type === 'script') {
+        result = await sendAgentRequest(m.id, 'ScriptRun', {
+          engine: job.payload.engine || 'powershell',
+          command: job.payload.command || 'Write-Output "Automation OK"',
+          timeout_sec: job.timeout_sec,
+          profile: job.profile
+        }, job.timeout_sec * 1000 + 2000);
+      } else if (job.job_type === 'disk_monitor') {
+        result = await sendAgentRequest(m.id, 'SystemMonitoringProbe', {}, 12000);
+      } else if (job.job_type === 'service_monitor') {
+        result = await sendAgentRequest(m.id, 'ServiceDetails', { service_name: job.payload.service_name || 'TermService' }, 10000);
+      } else if (job.job_type === 'app_health') {
+        result = await sendAgentRequest(m.id, 'AppCrashDiagnostics', { limit: Number(job.payload.limit || 20) }, 12000);
+      } else if (job.job_type === 'backup') {
+        const bPaths = Array.isArray(job.payload.paths) && job.payload.paths.length ? job.payload.paths : [];
+        if (!bPaths.length) throw Object.assign(new Error('Automation backup job requires payload.paths'), { statusCode: 400 });
+        const backupId = 'bkp_' + crypto.randomBytes(5).toString('hex');
+        const rpcRes = await sendAgentRequest(m.id, 'HostBackupCreate', { backup_id: backupId, paths: bPaths }, 30000);
+        if (!rpcRes || !rpcRes.archive_base64) throw new Error('Backup automation failed: agent returned empty archive');
+        const zipBuf = Buffer.from(rpcRes.archive_base64, 'base64');
+        const computedSha = crypto.createHash('sha256').update(zipBuf).digest('hex');
+        fs.writeFileSync(path.join(backupDirFor(m.id), `${backupId}.zip`), zipBuf);
+        const rec = {
+          id: backupId, machine_id: m.id, name: safeId(job.name), paths: bPaths,
+          archive_file: `${backupId}.zip`, size_bytes: zipBuf.length, sha256: computedSha,
+          file_count: rpcRes.file_count || 0, status: 'verified',
+          created_by: triggeredBy, created_at: new Date().toISOString()
+        };
+        db.hostBackups.set(backupId, rec);
+        result = { ok: true, backup: rec };
+      } else if (job.job_type === 'update') {
+        result = await sendAgentRequest(m.id, 'WindowsUpdateStatus', {}, 20000);
+      } else if (job.job_type === 'maintenance') {
+        result = await sendAgentRequest(m.id, 'MaintenanceSessions', {}, 10000);
+      } else if (job.job_type === 'windows_schtask') {
+        result = await sendAgentRequest(m.id, 'AutomationSchtasks', { action: job.payload.action || 'list' }, 15000);
+      } else {
+        throw Object.assign(new Error(`Unsupported automation job_type '${job.job_type}'`), { statusCode: 400 });
+      }
+      runRec.status = 'completed';
+      runRec.finished_at = new Date().toISOString();
+      runRec.output_summary = JSON.stringify(result).slice(0, 1000);
+      job.last_run_at = runRec.finished_at;
+      if (savePersistentState) savePersistentState();
+      logAudit('automation_job_run', triggeredBy, m.id, `Executed automation job '${job.name}' (${runId})`);
+      return { ok: true, run: runRec, result };
+    } catch (err) {
+      runRec.status = 'failed';
+      runRec.finished_at = new Date().toISOString();
+      runRec.output_summary = err.message;
+      if (savePersistentState) savePersistentState();
+      throw Object.assign(err, { runRec });
+    }
+  }
+
+  function recoverInterruptedRuns() {
+    let recovered = 0;
+    const nowIso = new Date().toISOString();
+    for (const r of db.automationRuns) {
+      if (r && r.status === 'running') {
+        r.status = 'interrupted_recovered';
+        r.finished_at = nowIso;
+        r.output_summary = 'Marked interrupted during control plane restart';
+        recovered++;
+      }
+    }
+    if (recovered > 0 && savePersistentState) savePersistentState();
+    return recovered;
+  }
+
+  const schedulerTimer = setInterval(async () => {
+    const now = Date.now();
+    for (const job of db.automationJobs.values()) {
+      if (!job || !job.enabled || !job.machine_id || !job.interval_sec) continue;
+      const last = job.last_run_at ? Date.parse(job.last_run_at) : 0;
+      const intervalMs = Math.max(15000, Number(job.interval_sec) * 1000);
+      if (!last || (now - last) >= intervalMs) {
+        const m = db.machines.get(job.machine_id);
+        if (m && m.status === 'online') {
+          job.last_run_at = new Date(now).toISOString();
+          executeAutomationJob(job, m.id, 'scheduler').catch(() => {});
+        }
+      }
+    }
+  }, 15000);
+  if (schedulerTimer.unref) schedulerTimer.unref();
+
   function requireMachine(machineId) {
     const m = (findMachine && findMachine(machineId)) || db.machines.get(machineId);
     if (!m) throw Object.assign(new Error(`Machine '${machineId}' not found`), { statusCode: 404 });
@@ -61,7 +166,7 @@ function createWindowsLifecycleHandler(deps) {
     return d;
   }
 
-  return async function handleWindowsLifecycleHttp(req, res, pathname, parsedUrl) {
+  const handleWindowsLifecycleHttp = async function handleWindowsLifecycleHttp(req, res, pathname, parsedUrl) {
     const method = String(req.method || 'GET').toUpperCase();
 
     try {
@@ -239,6 +344,7 @@ function createWindowsLifecycleHandler(deps) {
           group_id: body.group_id || null,
           job_type: body.job_type,
           schedule_cron: body.schedule_cron || null,
+          interval_sec: body.interval_sec ? Math.max(15, parseInt(body.interval_sec, 10) || 60) : null,
           timeout_sec: Math.min(300, Math.max(5, parseInt(body.timeout_sec || '60', 10) || 60)),
           profile: body.profile === 'admin' ? 'admin' : 'standard',
           payload: body.payload || {},
@@ -283,36 +389,11 @@ function createWindowsLifecycleHandler(deps) {
 
         if (sub === 'run' && method === 'POST') {
           const targetId = job.machine_id || (await readJson(req)).machine_id;
-          const m = requireMachine(targetId);
-          const runId = 'run_' + crypto.randomBytes(4).toString('hex');
-          const runRec = { id: runId, job_id: job.id, machine_id: m.id, status: 'running', started_at: new Date().toISOString() };
-          db.automationRuns.unshift(runRec);
           try {
-            let result;
-            if (job.job_type === 'script') {
-              result = await sendAgentRequest(m.id, 'ScriptRun', {
-                engine: job.payload.engine || 'powershell',
-                command: job.payload.command || 'Write-Output "Automation OK"',
-                timeout_sec: job.timeout_sec,
-                profile: job.profile
-              }, job.timeout_sec * 1000 + 2000);
-            } else if (job.job_type === 'disk_monitor') {
-              result = await sendAgentRequest(m.id, 'SystemMonitoringProbe', {}, 12000);
-            } else if (job.job_type === 'service_monitor') {
-              result = await sendAgentRequest(m.id, 'ServiceDetails', { service_name: job.payload.service_name || 'TermService' }, 10000);
-            } else {
-              result = { ok: true, executed_job_type: job.job_type };
-            }
-            runRec.status = 'completed';
-            runRec.finished_at = new Date().toISOString();
-            runRec.output_summary = JSON.stringify(result).slice(0, 1000);
-            logAudit('automation_job_run', req.adminUser || 'admin', m.id, `Executed automation job '${job.name}' (${runId})`);
-            sendJson(res, 200, { ok: true, run: runRec, result });
+            const out = await executeAutomationJob(job, targetId, req.adminUser || 'admin');
+            sendJson(res, 200, out);
           } catch (err) {
-            runRec.status = 'failed';
-            runRec.finished_at = new Date().toISOString();
-            runRec.output_summary = err.message;
-            sendJson(res, 500, { ok: false, run: runRec, error: err.message });
+            sendJson(res, err.statusCode || 500, { ok: false, run: err.runRec || null, error: err.message });
           }
           return true;
         }
@@ -390,6 +471,8 @@ function createWindowsLifecycleHandler(deps) {
       return true;
     }
   };
+  handleWindowsLifecycleHttp.recoverInterruptedRuns = recoverInterruptedRuns;
+  return handleWindowsLifecycleHttp;
 }
 
 module.exports = {

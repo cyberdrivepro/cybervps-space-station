@@ -258,7 +258,7 @@ const windowsPlatformCore = new WindowsPlatformCore({
   db,
   findMachine: (id) => findMachine(id),
   sendAgentRequest: (...args) => sendAgentRequest(...args),
-  savePersistentState: () => savePersistentState(),
+  savePersistentState: () => flushPersistentState(),
   logAudit: (...args) => logAudit(...args),
   getSecret: () => process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY || (tunnelManager && tunnelManager.pairingKey) || ''
 });
@@ -273,14 +273,14 @@ const handleWindowsInfraHttp = createWindowsInfraHandler({
   findMachine: (id) => findMachine(id),
   db,
   logAudit: (...args) => logAudit(...args),
-  savePersistentState: () => savePersistentState()
+  savePersistentState: () => flushPersistentState()
 });
 const handleWindowsLifecycleHttp = createWindowsLifecycleHandler({
   sendAgentRequest: (...args) => sendAgentRequest(...args),
   findMachine: (id) => findMachine(id),
   db,
   logAudit: (...args) => logAudit(...args),
-  savePersistentState: () => savePersistentState(),
+  savePersistentState: () => flushPersistentState(),
   windowsPlatformCore,
   dataDir: process.env.DATA_DIR || path.join(__dirname, '../data')
 });
@@ -711,6 +711,42 @@ function loadPersistentState() {
           }
         }
       }
+      if (Array.isArray(data.deviceGroups)) {
+        for (const grp of data.deviceGroups) {
+          if (grp && grp.id) db.deviceGroups.set(grp.id, grp);
+        }
+      }
+      if (Array.isArray(data.deviceTags)) {
+        for (const [mid, tags] of data.deviceTags) {
+          if (mid && Array.isArray(tags)) db.deviceTags.set(mid, tags);
+        }
+      }
+      if (Array.isArray(data.hostBackups)) {
+        for (const bkp of data.hostBackups) {
+          if (bkp && bkp.id) db.hostBackups.set(bkp.id, bkp);
+        }
+      }
+      if (Array.isArray(data.automationJobs)) {
+        for (const job of data.automationJobs) {
+          if (job && job.id) db.automationJobs.set(job.id, job);
+        }
+      }
+      if (Array.isArray(data.automationRuns)) {
+        db.automationRuns = data.automationRuns.slice(0, 500);
+      }
+      if (Array.isArray(data.registrySnapshots)) {
+        for (const snap of data.registrySnapshots) {
+          if (snap && snap.id) db.registrySnapshots.set(snap.id, snap);
+        }
+      }
+      if (Array.isArray(data.alertRules)) {
+        for (const rule of data.alertRules) {
+          if (rule && rule.id) db.alertRules.set(rule.id, rule);
+        }
+      }
+      if (Array.isArray(data.platformAlerts)) {
+        db.platformAlerts = data.platformAlerts.slice(0, 250);
+      }
       loadBackendInventoryState();
       console.log(`[*] Loaded persistent state: ${db.machines.size} machines, ${db.bridgeMappings.size} bridges, ${db.tunnels.size} tunnels, ${db.backends.size} backends, ${db.customBackends.size} custom backends, ${db.recoveryProfiles.size} recovery profiles`);
     } else {
@@ -752,6 +788,14 @@ function executeAtomicSave() {
       pathOwnership: typeof pathEngine.dumpState === 'function' ? pathEngine.dumpState() : null,
       cyberControlConfigs: Array.from(db.cyberControlConfigs.values()).filter(cc => cc && !isTestMachine(cc.machine_id)),
       maintenanceStates: Array.from(db.maintenanceStates.values()).filter(ms => ms && !isTestMachine(ms.machine_id)),
+      deviceGroups: Array.from(db.deviceGroups ? db.deviceGroups.values() : []),
+      deviceTags: Array.from(db.deviceTags ? db.deviceTags.entries() : []).filter(([mid]) => !isTestMachine(mid)),
+      hostBackups: Array.from(db.hostBackups ? db.hostBackups.values() : []).filter(b => b && !isTestMachine(b.machine_id)),
+      automationJobs: Array.from(db.automationJobs ? db.automationJobs.values() : []),
+      automationRuns: (db.automationRuns || []).slice(0, 200),
+      registrySnapshots: Array.from(db.registrySnapshots ? db.registrySnapshots.values() : []).filter(s => s && !isTestMachine(s.machine_id)),
+      alertRules: Array.from(db.alertRules ? db.alertRules.values() : []),
+      platformAlerts: (db.platformAlerts || []).slice(0, 250),
       saved_at: new Date().toISOString()
     };
 
@@ -880,6 +924,9 @@ function initDefaultPlatformState() {
 // Load state immediately on startup and initialize defaults
 loadPersistentState();
 initDefaultPlatformState();
+if (handleWindowsLifecycleHttp && typeof handleWindowsLifecycleHttp.recoverInterruptedRuns === 'function') {
+  handleWindowsLifecycleHttp.recoverInterruptedRuns();
+}
 maintenanceManager.reconcileOnStartup();
 maintenanceManager.startWatcher(1000);
 
@@ -11940,6 +11987,7 @@ function handleAgentMessage(ws, msg) {
       broadcastTelemetry(canonical);
 
       if (ws) {
+        const devCommandSecret = windowsPlatformCore.ensureDeviceSecret(canonical.id);
         ws.send(JSON.stringify({
           type: 'AuthAck',
           payload: {
@@ -11948,6 +11996,7 @@ function handleAgentMessage(ws, msg) {
             success: true,
             virtual_ip: virtualIp,
             node_token: nodeToken || token,
+            command_secret: devCommandSecret,
             revocation_code: canonical.revocation_code,
             api_version: CONTROL_PLANE_API_VERSION,
             min_agent_protocol: MIN_COMPATIBLE_AGENT_PROTOCOL,
@@ -12085,6 +12134,7 @@ function handleAgentMessage(ws, msg) {
     broadcastTelemetry(machineInfo);
 
     if (ws) {
+      const devCommandSecret = windowsPlatformCore.ensureDeviceSecret(machine_id);
       ws.send(JSON.stringify({
         type: 'AuthAck',
         payload: {
@@ -12092,6 +12142,7 @@ function handleAgentMessage(ws, msg) {
           success: true,
           virtual_ip: virtualIp,
           node_token: nodeToken || token,
+          command_secret: devCommandSecret,
           revocation_code: machineInfo.revocation_code,
           api_version: CONTROL_PLANE_API_VERSION,
           min_agent_protocol: MIN_COMPATIBLE_AGENT_PROTOCOL,
@@ -12649,7 +12700,7 @@ function handleAgentMessage(ws, msg) {
 }
 
 function sendServerCommand(machineId, cmd) {
-  const signedCmd = windowsPlatformCore.signCommand(cmd);
+  const signedCmd = windowsPlatformCore.signCommand(cmd, machineId);
   const agentWs = getAgentSocket(machineId);
   if (agentWs && agentWs.readyState === WebSocket.OPEN) {
     try {

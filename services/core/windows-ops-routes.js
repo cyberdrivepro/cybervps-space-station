@@ -37,13 +37,28 @@ function readJson(req, maxBytes = 1024 * 1024) {
 
 function isProtectedWindowsPath(rawPath) {
   if (!rawPath || typeof rawPath !== 'string' || rawPath.includes('\0') || rawPath.includes('..')) return true;
-  const norm = rawPath.trim().replace(/\//g, '\\').replace(/\\+$/, '').toUpperCase();
-  const forbidden = new Set([
-    '', 'C:', 'C:\\WINDOWS', 'C:\\WINDOWS\\SYSTEM32', 'C:\\WINDOWS\\SYSWOW64',
-    'C:\\PROGRAM FILES', 'C:\\PROGRAM FILES (X86)', '/', '/BIN', '/SBIN', '/USR', '/ETC', '/BOOT', '/SYS', '/PROC'
-  ]);
-  return forbidden.has(norm) || norm.startsWith('C:\\WINDOWS\\SYSTEM32');
+  const trimmed = rawPath.trim();
+  if (trimmed.startsWith('\\\\') || trimmed.startsWith('//')) return true;
+  const norm = trimmed.replace(/\//g, '\\').replace(/\\+$/, '').toUpperCase();
+  if (!norm || /^[A-Z]:$/.test(norm)) return true;
+  const protectedPrefixes = [
+    'C:\\WINDOWS',
+    'C:\\PROGRAM FILES',
+    'C:\\PROGRAM FILES (X86)',
+    'C:\\PROGRAMDATA\\MICROSOFT',
+    'C:\\BOOT',
+    'C:\\RECOVERY',
+    'C:\\SYSTEM VOLUME INFORMATION',
+    'C:\\$RECYCLE.BIN',
+    '\\BIN', '\\SBIN', '\\USR', '\\ETC', '\\BOOT', '\\SYS', '\\PROC', '\\VAR', '\\LIB', '\\ROOT'
+  ];
+  return protectedPrefixes.some(p => norm === p || norm.startsWith(p + '\\'));
 }
+
+const PROTECTED_CRITICAL_SERVICES = new Set([
+  'cybervpsagent', 'rpcss', 'windefend', 'eventlog', 'bfe', 'dnscache',
+  'dhcp', 'plugplay', 'lsm', 'samss', 'wininit', 'termservice'
+]);
 
 function createWindowsOpsHandler(deps) {
   const { sendAgentRequest, findMachine, db, logAudit } = deps;
@@ -173,8 +188,15 @@ function createWindowsOpsHandler(deps) {
         const body = await readJson(req);
         const m = requireOnlineMachine(body.machine_id);
         if (!body.service_name || !body.startup_type) throw Object.assign(new Error('service_name and startup_type required'), { statusCode: 400 });
-        const result = await sendAgentRequest(m.id, 'ServiceConfigSet', body, 12000);
-        logAudit('service_config_updated', req.adminUser || 'admin', m.id, `Service '${body.service_name}' startup=${body.startup_type}`, 'warning');
+        const svcName = String(body.service_name).trim();
+        if (!/^[A-Za-z0-9_.\- ]{1,128}$/.test(svcName)) {
+          throw Object.assign(new Error('Invalid service_name format'), { statusCode: 400 });
+        }
+        if (String(body.startup_type).toLowerCase() === 'disabled' && PROTECTED_CRITICAL_SERVICES.has(svcName.toLowerCase())) {
+          throw Object.assign(new Error(`Blocked disabling protected critical service '${svcName}'`), { statusCode: 403 });
+        }
+        const result = await sendAgentRequest(m.id, 'ServiceConfigSet', { ...body, service_name: svcName }, 12000);
+        logAudit('service_config_updated', req.adminUser || 'admin', m.id, `Service '${svcName}' startup=${body.startup_type}`, 'warning');
         sendJson(res, 200, { ok: true, ...(result || {}) });
         return true;
       }
@@ -206,12 +228,15 @@ function createWindowsOpsHandler(deps) {
       if (pathname === '/api/v1/apps/package/deploy' && method === 'POST') {
         const body = await readJson(req);
         const m = requireOnlineMachine(body.machine_id);
-        if (!body.package_id) throw Object.assign(new Error('package_id required'), { statusCode: 400 });
+        if (!body.package_id || !/^[A-Za-z0-9._\-+]{1,160}$/.test(String(body.package_id).trim())) {
+          throw Object.assign(new Error('Valid alphanumeric/dot package_id required'), { statusCode: 400 });
+        }
+        const pkgId = String(body.package_id).trim();
         const result = await sendAgentRequest(m.id, 'AppPackageAction', {
           action: body.action === 'uninstall' ? 'uninstall' : 'install',
-          package_id: body.package_id
+          package_id: pkgId
         }, 30000);
-        logAudit('app_package_deploy', req.adminUser || 'admin', m.id, `${body.action || 'install'} package=${body.package_id}`);
+        logAudit('app_package_deploy', req.adminUser || 'admin', m.id, `${body.action || 'install'} package=${pkgId}`);
         sendJson(res, 200, { ok: true, ...(result || {}) });
         return true;
       }

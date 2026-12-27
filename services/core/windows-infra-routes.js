@@ -16,12 +16,18 @@ const PROTECTED_REGISTRY_PREFIXES = [
   'HKEY_LOCAL_MACHINE\\SAM',
   'HKEY_LOCAL_MACHINE\\SECURITY',
   'HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\LSA',
-  'HKEY_LOCAL_MACHINE\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\LSA'
+  'HKEY_LOCAL_MACHINE\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\LSA',
+  'HKLM\\SYSTEM\\CURRENTCONTROLSET\\SERVICES\\CYBERVPSAGENT',
+  'HKEY_LOCAL_MACHINE\\SYSTEM\\CURRENTCONTROLSET\\SERVICES\\CYBERVPSAGENT',
+  'HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS NT\\CURRENTVERSION\\IMAGE FILE EXECUTION OPTIONS',
+  'HKEY_LOCAL_MACHINE\\SOFTWARE\\MICROSOFT\\WINDOWS NT\\CURRENTVERSION\\IMAGE FILE EXECUTION OPTIONS',
+  'HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\SESSION MANAGER\\KNOWNDLLS',
+  'HKEY_LOCAL_MACHINE\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\SESSION MANAGER\\KNOWNDLLS'
 ];
 
 function isProtectedRegistryKey(rawKey) {
-  if (!rawKey || typeof rawKey !== 'string' || rawKey.includes('\0')) return true;
-  const upper = rawKey.trim().replace(/\//g, '\\').toUpperCase();
+  if (!rawKey || typeof rawKey !== 'string' || rawKey.includes('\0') || rawKey.includes('..')) return true;
+  const upper = rawKey.trim().replace(/\//g, '\\').replace(/\\+$/, '').toUpperCase();
   return PROTECTED_REGISTRY_PREFIXES.some(p => upper === p || upper.startsWith(p + '\\'));
 }
 
@@ -231,8 +237,12 @@ function createWindowsInfraHandler(deps) {
           if (sub === 'rules' && method === 'POST') {
             const body = await readJson(req);
             if (!body.action || !body.name) throw Object.assign(new Error('action and rule name required'), { statusCode: 400 });
-            const resFw = await sendAgentRequest(m.id, 'FirewallRuleManage', body, 12000);
-            logAudit('firewall_rule_managed', req.adminUser || 'admin', m.id, `Firewall ${body.action} rule '${body.name}'`, 'warning');
+            const ruleName = String(body.name).trim();
+            if (!/^[A-Za-z0-9 _.\-()]{1,120}$/.test(ruleName)) {
+              throw Object.assign(new Error('Invalid firewall rule name format'), { statusCode: 400 });
+            }
+            const resFw = await sendAgentRequest(m.id, 'FirewallRuleManage', { ...body, name: ruleName }, 12000);
+            logAudit('firewall_rule_managed', req.adminUser || 'admin', m.id, `Firewall ${body.action} rule '${ruleName}'`, 'warning');
             sendJson(res, 200, { ok: true, ...(resFw || {}) });
             return true;
           }
@@ -336,9 +346,11 @@ function createWindowsInfraHandler(deps) {
         const level = parsedUrl.searchParams.get('level') || '';
         const eventId = parsedUrl.searchParams.get('event_id') || '';
         const search = parsedUrl.searchParams.get('search') || '';
+        const dateFrom = parsedUrl.searchParams.get('date_from') || '';
+        const dateTo = parsedUrl.searchParams.get('date_to') || '';
         const limit = Math.min(200, Math.max(1, parseInt(parsedUrl.searchParams.get('limit') || '50', 10)));
         const fmt = parsedUrl.searchParams.get('format') || 'json';
-        const evRes = await sendAgentRequest(m.id, 'EventLogQuery', { log_name: logName, level, event_id: eventId, search, limit }, 15000);
+        const evRes = await sendAgentRequest(m.id, 'EventLogQuery', { log_name: logName, level, event_id: eventId, search, date_from: dateFrom, date_to: dateTo, limit }, 15000);
         const events = (evRes && evRes.events) || [];
         if (fmt === 'csv') {
           const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -349,7 +361,15 @@ function createWindowsInfraHandler(deps) {
           res.end(csv);
           return true;
         }
-        sendJson(res, 200, { ok: true, machine_id: m.id, log_name: logName, ...(evRes || {}) });
+        const summary = { critical: 0, error: 0, warning: 0, information: 0 };
+        for (const ev of events) {
+          const l = String(ev.LevelDisplayName || '').toLowerCase();
+          if (l.includes('crit')) summary.critical++;
+          else if (l.includes('err')) summary.error++;
+          else if (l.includes('warn')) summary.warning++;
+          else summary.information++;
+        }
+        sendJson(res, 200, { ok: true, machine_id: m.id, log_name: logName, severity_summary: summary, ...(evRes || {}) });
         return true;
       }
 

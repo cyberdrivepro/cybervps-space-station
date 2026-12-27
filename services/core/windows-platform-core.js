@@ -15,6 +15,10 @@ class WindowsPlatformCore {
     this.savePersistentState = options.savePersistentState || (() => {});
     this.logAudit = options.logAudit || (() => {});
     this.getSecret = options.getSecret || (() => process.env.PAIRING_KEY || '');
+    this.getDeviceSecret = options.getDeviceSecret || ((machineId) => {
+      const m = (this.findMachine && this.findMachine(machineId)) || (this.db && this.db.machines && this.db.machines.get(machineId));
+      return (m && m.command_secret) ? String(m.command_secret) : '';
+    });
     // Sliding window replay nonce cache
     this.seenNonces = new Map();
     this.maxNonceAgeMs = options.maxNonceAgeMs || 5 * 60 * 1000;
@@ -25,11 +29,26 @@ class WindowsPlatformCore {
   }
 
   /**
-   * Signs an outgoing control-plane -> agent command with nonce, issued_at, and HMAC-SHA256.
+   * Ensures a machine holds a persistent per-device HMAC secret for command signing.
    */
-  signCommand(cmd) {
+  ensureDeviceSecret(machineId) {
+    if (!machineId || !this.db || !this.db.machines) return '';
+    const m = (this.findMachine && this.findMachine(machineId)) || this.db.machines.get(machineId);
+    if (!m) return '';
+    if (!m.command_secret || typeof m.command_secret !== 'string' || m.command_secret.length < 32) {
+      m.command_secret = crypto.randomBytes(32).toString('hex');
+    }
+    return m.command_secret;
+  }
+
+  /**
+   * Signs an outgoing control-plane -> agent command with nonce, issued_at, and HMAC-SHA256.
+   * Uses the per-device command_secret when available (sig_scope='device'), falling back to pairing secret.
+   */
+  signCommand(cmd, machineId = '') {
     if (!cmd || typeof cmd !== 'object') return cmd;
-    const secret = String(this.getSecret() || 'cybervps_ephemeral');
+    const devSecret = machineId ? String(this.getDeviceSecret(machineId) || '') : '';
+    const secret = devSecret || String(this.getSecret() || 'cybervps_ephemeral');
     const nonce = cmd.nonce || crypto.randomBytes(12).toString('hex');
     const issuedAt = cmd.issued_at || Date.now();
     const msgType = String(cmd.type || '');
@@ -39,10 +58,39 @@ class WindowsPlatformCore {
       .digest('hex');
     return {
       ...cmd,
+      machine_id: machineId || cmd.machine_id || '',
       nonce,
       issued_at: issuedAt,
+      sig_scope: devSecret ? 'device' : 'global',
       hmac_sig: hmac
     };
+  }
+
+  verifyCommandSignature(cmd, machineId = '') {
+    if (!cmd || typeof cmd !== 'object' || !cmd.hmac_sig) return { valid: false, reason: 'missing_signature' };
+    const freshness = this.verifyNonceFreshness(cmd.nonce, cmd.issued_at);
+    if (!freshness.valid) return freshness;
+    const devSecret = machineId ? String(this.getDeviceSecret(machineId) || '') : '';
+    const candidates = [];
+    if (cmd.sig_scope === 'device' && devSecret) candidates.push(devSecret);
+    else {
+      if (devSecret) candidates.push(devSecret);
+      const gs = String(this.getSecret() || 'cybervps_ephemeral');
+      if (gs) candidates.push(gs);
+    }
+    const msgType = String(cmd.type || '');
+    const reqId = (cmd.payload && cmd.payload.request_id) || '';
+    for (const secret of candidates) {
+      const expected = crypto.createHmac('sha256', secret)
+        .update(`${msgType}:${reqId}:${cmd.nonce}:${cmd.issued_at}`)
+        .digest('hex');
+      try {
+        if (crypto.timingSafeEqual(Buffer.from(String(cmd.hmac_sig), 'utf8'), Buffer.from(expected, 'utf8'))) {
+          return { valid: true };
+        }
+      } catch (_) {}
+    }
+    return { valid: false, reason: 'invalid_hmac' };
   }
 
   verifyNonceFreshness(nonce, issuedAt) {

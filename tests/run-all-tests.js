@@ -2210,6 +2210,14 @@ async function runTests() {
   assert(p69Out.includes('PHASES 6-9 VERIFIED'), 'Phases 6-9 tests must pass');
   console.log('  ✅ Phases 6-9 Windows Update, ZIP Backups, Automation, 1,200-Device Fleet & OTA Rollback verified.');
 
+  // -------------------------------------------------------------------------
+  // [TEST 70] Phase 11: Real Full-Stack Windows E2E, Security, Reliability & 1,000-Device Scale
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 70] Running Phase 11 real full-stack E2E, security & 1,000-device scale verification...');
+  const p70Out = execSync('node tests/test-phase11-e2e-security-perf.js', { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert(p70Out.includes('PHASE 11 REAL WINDOWS E2E, SECURITY, RELIABILITY & PERF SUITE PASSED'), 'Phase 11 suite must pass');
+  console.log('  ✅ Phase 11 real full-stack E2E, DPAPI/HMAC/persistent replay, restart recovery & 1,000-device scale verified.');
+
   // Clean up
   winBridge.stop();
   agentWs.close();

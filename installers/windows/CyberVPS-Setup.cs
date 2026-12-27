@@ -7,6 +7,7 @@ using System.Security.Principal;
 using Microsoft.Win32;
 using System.ComponentModel;
 using System.Collections.Generic;
+using System.Reflection;
 
 namespace CyberVPS.Installer
 {
@@ -23,6 +24,9 @@ namespace CyberVPS.Installer
         static bool forceUser = false;
         static bool silentMode = false;
         static bool isUninstall = false;
+        static bool isRepair = false;
+        static bool noLaunch = false;
+        static string customInstallDir = "";
 
         static int Main(string[] args)
         {
@@ -127,6 +131,18 @@ namespace CyberVPS.Installer
                 {
                     isUninstall = true;
                 }
+                else if (a.Equals("--repair", StringComparison.OrdinalIgnoreCase) || a.Equals("/repair", StringComparison.OrdinalIgnoreCase))
+                {
+                    isRepair = true;
+                }
+                else if (a.Equals("--no-launch", StringComparison.OrdinalIgnoreCase))
+                {
+                    noLaunch = true;
+                }
+                else if (a.Equals("--install-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    customInstallDir = args[++i].Trim();
+                }
                 else if ((a.Equals("--server", StringComparison.OrdinalIgnoreCase) || a.Equals("-s", StringComparison.OrdinalIgnoreCase)) && i + 1 < args.Length)
                 {
                     serverUrl = args[++i].Trim().TrimEnd('/');
@@ -163,6 +179,9 @@ namespace CyberVPS.Installer
             Console.WriteLine("  --machine-id <id> Custom machine identifier (auto-detected if omitted)");
             Console.WriteLine("  --silent, /S      Headless silent installation (zero GUI popups)");
             Console.WriteLine("  --uninstall       Cleanly remove CyberVPS Agent, tasks, and autostart");
+            Console.WriteLine("  --repair          Repair extracted agent runtime and startup registration");
+            Console.WriteLine("  --install-dir <d> Override installation directory");
+            Console.WriteLine("  --no-launch       Stage files & config without starting background daemon");
             Console.WriteLine("  --help, /?        Display this help message");
             Console.WriteLine("================================================================");
         }
@@ -206,9 +225,11 @@ namespace CyberVPS.Installer
 
         static int PerformInstall(bool isAdminMode)
         {
-            string installDir = isAdminMode
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CyberVPS")
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CyberVPS");
+            string installDir = !string.IsNullOrEmpty(customInstallDir)
+                ? customInstallDir
+                : (isAdminMode
+                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CyberVPS")
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CyberVPS"));
 
             string binDir = Path.Combine(installDir, "bin");
             string runDir = Path.Combine(installDir, "run");
@@ -242,31 +263,43 @@ namespace CyberVPS.Installer
                 // Deploy agent scripts
                 DeployAgentFiles(agentScript, cliScript, cmdWrapper);
 
-                // Write persistent configuration
+                // Write or preserve persistent configuration during repair
                 string machineId = string.IsNullOrEmpty(customMachineId) ? ("cvps_" + Environment.MachineName.ToLowerInvariant()) : customMachineId;
-                WriteConfigFile(configFile, machineId, serverUrl, enrollmentToken);
+                if (!isRepair || !File.Exists(configFile))
+                {
+                    WriteConfigFile(configFile, machineId, serverUrl, enrollmentToken);
+                }
+                ApplyRestrictiveAcl(configFile);
 
                 // Setup Shadow Redundancy Mirror for Self-Healing
-                SetupShadowMirror(agentScript, isAdminMode);
-
-                // Setup PATH environment variable
-                RegisterPath(binDir, isAdminMode);
+                if (string.IsNullOrEmpty(customInstallDir))
+                {
+                    SetupShadowMirror(agentScript, isAdminMode);
+                    // Setup PATH environment variable
+                    RegisterPath(binDir, isAdminMode);
+                }
 
                 // Setup Autostart Supervisor (Scheduled Task in Admin mode, Run key in User mode)
                 string pythonExe = ResolvePythonExecutable();
                 string pythonwExe = ResolvePythonwExecutable(pythonExe);
 
-                if (isAdminMode)
+                if (string.IsNullOrEmpty(customInstallDir))
                 {
-                    ConfigureAdminSupervisor(installDir, pythonwExe, agentScript, configFile, logsDir);
-                }
-                else
-                {
-                    ConfigureUserAutostart(installDir, pythonwExe, agentScript, configFile, logsDir);
+                    if (isAdminMode)
+                    {
+                        ConfigureAdminSupervisor(installDir, pythonwExe, agentScript, configFile, logsDir);
+                    }
+                    else
+                    {
+                        ConfigureUserAutostart(installDir, pythonwExe, agentScript, configFile, logsDir);
+                    }
                 }
 
-                // Start the agent process
-                StartAgentProcess(pythonwExe, agentScript, configFile, logsDir, runDir);
+                // Start the agent process unless --no-launch was requested
+                if (!noLaunch)
+                {
+                    StartAgentProcess(pythonwExe, agentScript, configFile, logsDir, runDir);
+                }
 
                 if (!silentMode)
                 {
@@ -294,6 +327,40 @@ namespace CyberVPS.Installer
             }
         }
 
+        static bool ExtractEmbeddedResource(string resourceName, string destinationPath)
+        {
+            try
+            {
+                Assembly asm = Assembly.GetExecutingAssembly();
+                using (Stream s = asm.GetManifestResourceStream(resourceName))
+                {
+                    if (s == null || s.Length == 0) return false;
+                    using (FileStream fs = new FileStream(destinationPath, FileMode.Create, FileAccess.Write))
+                    {
+                        s.CopyTo(fs);
+                    }
+                    return File.Exists(destinationPath) && new FileInfo(destinationPath).Length > 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static void ApplyRestrictiveAcl(string filepath)
+        {
+            try
+            {
+                string user = Environment.UserName ?? "";
+                string args = string.Format("\"{0}\" /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F \"{1}:F\"", filepath, user);
+                ProcessStartInfo psi = new ProcessStartInfo("icacls.exe", args) { CreateNoWindow = true, UseShellExecute = false };
+                Process p = Process.Start(psi);
+                if (p != null) p.WaitForExit(3000);
+            }
+            catch { }
+        }
+
         static void DeployAgentFiles(string agentScript, string cliScript, string cmdWrapper)
         {
             string selfDir = AppDomain.CurrentDomain.BaseDirectory;
@@ -305,6 +372,11 @@ namespace CyberVPS.Installer
             if (File.Exists(Path.Combine(selfDir, "universal-agent.py")))
             {
                 File.Copy(Path.Combine(selfDir, "universal-agent.py"), agentScript, true);
+                agentDeployed = true;
+            }
+            else if (ExtractEmbeddedResource("CyberVPS.universal-agent.py", agentScript))
+            {
+                Console.WriteLine("  [+] Extracted embedded offline agent runtime payload.");
                 agentDeployed = true;
             }
             else if (File.Exists(repoAgent))
@@ -375,6 +447,10 @@ namespace CyberVPS.Installer
             if (File.Exists(Path.Combine(selfDir, "cybervps.py")))
             {
                 File.Copy(Path.Combine(selfDir, "cybervps.py"), cliScript, true);
+                cliDeployed = true;
+            }
+            else if (ExtractEmbeddedResource("CyberVPS.cybervps.py", cliScript))
+            {
                 cliDeployed = true;
             }
             else if (File.Exists(repoCli))

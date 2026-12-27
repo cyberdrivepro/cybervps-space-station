@@ -54,36 +54,48 @@ if (-not (Test-Path $OutputDir)) {
 $setupSource = Join-Path $PSScriptRoot "CyberVPS-Setup.cs"
 $adminManifest = Join-Path $PSScriptRoot "app.admin.manifest"
 $userManifest = Join-Path $PSScriptRoot "app.user.manifest"
+$repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+$agentPayload = Join-Path $repoRoot "agent\universal-agent.py"
+$cliPayload = Join-Path $repoRoot "bin\cybervps.py"
 
 if (-not (Test-Path $setupSource)) {
     Write-Error "Setup source file not found at: $setupSource"
     exit 1
 }
+if (-not (Test-Path $agentPayload) -or -not (Test-Path $cliPayload)) {
+    Write-Error "Embedded agent/CLI runtime payloads missing."
+    exit 1
+}
 
-# 3. Compile CyberVPS-Setup-x64.exe (Universal Dual-Mode with asInvoker Manifest)
+$resArgs = @(
+    "/resource:$agentPayload,CyberVPS.universal-agent.py",
+    "/resource:$cliPayload,CyberVPS.cybervps.py"
+)
+
+# 3. Compile CyberVPS-Setup-x64.exe (Universal Dual-Mode with asInvoker Manifest + Embedded Offline Runtime)
 $universalExe = Join-Path $OutputDir "CyberVPS-Setup-x64.exe"
-Write-Host "`n[*] Compiling CyberVPS-Setup-x64.exe (Universal Dual-Mode asInvoker)..."
-& $cscPath /nologo /optimize+ /target:exe /platform:x64 "/win32manifest:$userManifest" "/out:$universalExe" $setupSource
+Write-Host "`n[*] Compiling CyberVPS-Setup-x64.exe (Universal Dual-Mode + Embedded Runtime)..."
+& $cscPath /nologo /optimize+ /target:exe /platform:x64 "/win32manifest:$userManifest" @resArgs "/out:$universalExe" $setupSource
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Failed to compile CyberVPS-Setup-x64.exe"
     exit 1
 }
 Write-Host "  [+] Built: $universalExe ($([math]::Round((Get-Item $universalExe).Length / 1KB, 1)) KB)"
 
-# 4. Compile CyberVPS-Setup-Admin-x64.exe (Explicit UAC requireAdministrator)
+# 4. Compile CyberVPS-Setup-Admin-x64.exe (Explicit UAC requireAdministrator + Embedded Runtime)
 $adminExe = Join-Path $OutputDir "CyberVPS-Setup-Admin-x64.exe"
-Write-Host "`n[*] Compiling CyberVPS-Setup-Admin-x64.exe (Admin Mode UAC Manifest)..."
-& $cscPath /nologo /optimize+ /target:exe /platform:x64 "/win32manifest:$adminManifest" "/out:$adminExe" $setupSource
+Write-Host "`n[*] Compiling CyberVPS-Setup-Admin-x64.exe (Admin Mode UAC Manifest + Embedded Runtime)..."
+& $cscPath /nologo /optimize+ /target:exe /platform:x64 "/win32manifest:$adminManifest" @resArgs "/out:$adminExe" $setupSource
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Failed to compile CyberVPS-Setup-Admin-x64.exe"
     exit 1
 }
 Write-Host "  [+] Built: $adminExe ($([math]::Round((Get-Item $adminExe).Length / 1KB, 1)) KB)"
 
-# 5. Compile CyberVPS-Setup-User-x64.exe (Standard asInvoker User Mode)
+# 5. Compile CyberVPS-Setup-User-x64.exe (Standard asInvoker User Mode + Embedded Runtime)
 $userExe = Join-Path $OutputDir "CyberVPS-Setup-User-x64.exe"
-Write-Host "`n[*] Compiling CyberVPS-Setup-User-x64.exe (Standard User Manifest)..."
-& $cscPath /nologo /optimize+ /target:exe /platform:x64 "/win32manifest:$userManifest" "/out:$userExe" $setupSource
+Write-Host "`n[*] Compiling CyberVPS-Setup-User-x64.exe (Standard User Manifest + Embedded Runtime)..."
+& $cscPath /nologo /optimize+ /target:exe /platform:x64 "/win32manifest:$userManifest" @resArgs "/out:$userExe" $setupSource
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Failed to compile CyberVPS-Setup-User-x64.exe"
     exit 1
@@ -134,16 +146,21 @@ foreach ($file in $builtFiles) {
         Default { ".\$fileName --silent" }
     }
 
+    $sig = Get-AuthenticodeSignature -FilePath $file -ErrorAction SilentlyContinue
+    $sigStatus = if ($sig) { $sig.Status.ToString() } else { "NotSigned" }
+
     $manifestArtifacts += [PSCustomObject]@{
         filename = $fileName
         size_bytes = $fileSize
         sha256 = $hash
+        authenticode_status = $sigStatus
+        self_contained_offline_payload = $true
         target_mode = $targetMode
         description = $desc
         install_command = $installCmd
     }
 
-    Write-Host "  * $fileName : $hash"
+    Write-Host "  * $fileName : $hash ($fileSize bytes, sig=$sigStatus)"
 }
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

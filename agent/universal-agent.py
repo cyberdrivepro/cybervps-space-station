@@ -37,6 +37,7 @@ import collections
 import tempfile
 import queue
 import zlib
+import uuid
 
 
 def _iso_now():
@@ -887,6 +888,9 @@ class RelayWebSocket:
                             new_node_tok = p_ack.get("node_token")
                             if new_node_tok and new_node_tok != self.agent.token:
                                 self.agent.persist_token(new_node_tok)
+                            new_cmd_secret = p_ack.get("command_secret")
+                            if new_cmd_secret and hasattr(self.agent, "persist_command_secret"):
+                                self.agent.persist_command_secret(new_cmd_secret)
                             print(f"[*] Relay WebSocket verified & authenticated for [{self.agent.machine_id}]. Link ACTIVE.")
                             if p_ack.get("backends") and hasattr(self.agent, "update_backends"):
                                 self.agent.update_backends(p_ack.get("backends"))
@@ -1121,6 +1125,9 @@ class CyberVPSAgent:
         self.maintenance_notice_pids = []
         self._seen_command_nonces = {}
         self._nonce_lock = threading.Lock()
+        self.nonce_journal_file = os.path.join(self.base_dir, "seen_nonces.json")
+        self.command_secret = self._load_initial_command_secret()
+        self._load_seen_nonces()
 
         try:
             threading.Thread(target=self._reconcile_maintenance_on_startup, daemon=True).start()
@@ -1324,8 +1331,8 @@ class CyberVPSAgent:
                 except Exception:
                     pass
 
-            # 2. Mirror config.json and backends.json to both primary and shadow
-            cfg_data = {
+            # 2. Mirror config.json and backends.json to both primary and shadow (preserving DPAPI credentials)
+            base_cfg = {
                 "server_url": self.server_url,
                 "server_urls": list(self.backend_pool),
                 "token": self.token,
@@ -1335,16 +1342,36 @@ class CyberVPSAgent:
             for c_dir in [primary_dir, shadow_dir]:
                 try:
                     cfg_file = os.path.join(c_dir, "config.json")
-                    with open(cfg_file, "w", encoding="utf-8") as cf:
-                        json.dump(cfg_data, cf, indent=2)
+                    merged = {}
+                    if os.path.exists(cfg_file):
+                        try:
+                            with open(cfg_file, "r", encoding="utf-8") as ef:
+                                loaded = json.load(ef)
+                                if isinstance(loaded, dict):
+                                    merged.update(loaded)
+                        except Exception:
+                            pass
+                    merged.update(base_cfg)
+                    if getattr(self, "command_secret", ""):
+                        enc_cs = self._dpapi_protect_str(self.command_secret)
+                        if enc_cs:
+                            merged["command_secret_dpapi"] = enc_cs
+                            merged["dpapi_protected"] = True
+                            merged.pop("command_secret", None)
+                    tmp_cf = cfg_file + ".tmp"
+                    with open(tmp_cf, "w", encoding="utf-8") as cf:
+                        json.dump(merged, cf, indent=2)
+                    os.replace(tmp_cf, cfg_file)
+                    if hasattr(self, "_apply_restrictive_acl"):
+                        self._apply_restrictive_acl(cfg_file)
                     b_file = os.path.join(c_dir, "backends.json")
                     with open(b_file, "w", encoding="utf-8") as bf:
                         json.dump(self.backend_pool, bf, indent=2)
                 except Exception:
                     pass
 
-            # 3. Ensure Windows registry Run persistence if on Windows
-            if platform.system() == "Windows":
+            # 3. Ensure Windows registry Run persistence if on Windows (skip in isolated test runs)
+            if platform.system() == "Windows" and not os.environ.get("CYBERVPS_TEST_MODE"):
                 try:
                     import winreg
                     reg_key = winreg.OpenKey(
@@ -2019,6 +2046,62 @@ class CyberVPSAgent:
             print(f"[!] Bootstrap claim request failed: {e}")
             return False
 
+    def _dpapi_protect_str(self, plaintext):
+        if not plaintext or platform.system() != "Windows" or os.environ.get("CYBERVPS_DISABLE_DPAPI") == "1":
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+            class DATA_BLOB(ctypes.Structure):
+                _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+            raw = str(plaintext).encode("utf-8")
+            buf = (ctypes.c_byte * len(raw))(*raw)
+            blob_in = DATA_BLOB(len(raw), buf)
+            blob_out = DATA_BLOB()
+            if ctypes.windll.crypt32.CryptProtectData(ctypes.byref(blob_in), "CyberVPS", None, None, None, 0x01, ctypes.byref(blob_out)):
+                try:
+                    out_bytes = ctypes.string_at(blob_out.pbData, blob_out.cbData)
+                    return base64.b64encode(out_bytes).decode("ascii")
+                finally:
+                    ctypes.windll.kernel32.LocalFree(blob_out.pbData)
+        except Exception:
+            pass
+        return None
+
+    def _dpapi_unprotect_str(self, b64_blob):
+        if not b64_blob or platform.system() != "Windows":
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+            class DATA_BLOB(ctypes.Structure):
+                _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+            raw = base64.b64decode(b64_blob)
+            buf = (ctypes.c_byte * len(raw))(*raw)
+            blob_in = DATA_BLOB(len(raw), buf)
+            blob_out = DATA_BLOB()
+            if ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(blob_in), None, None, None, None, 0x01, ctypes.byref(blob_out)):
+                try:
+                    return ctypes.string_at(blob_out.pbData, blob_out.cbData).decode("utf-8")
+                finally:
+                    ctypes.windll.kernel32.LocalFree(blob_out.pbData)
+        except Exception:
+            pass
+        return None
+
+    def _apply_restrictive_acl(self, filepath):
+        try:
+            if platform.system() != "Windows":
+                os.chmod(filepath, 0o600)
+            else:
+                user_name = os.environ.get("USERNAME") or ""
+                args = ["icacls", filepath, "/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F"]
+                if user_name and all(c.isalnum() or c in "._- " for c in user_name):
+                    args.append(f"{user_name}:F")
+                subprocess.run(args, capture_output=True, timeout=4, creationflags=0x08000000)
+        except Exception:
+            pass
+
     def get_config_path(self):
         cfg_path = os.environ.get("CYBERVPS_CONFIG")
         if not cfg_path:
@@ -2030,7 +2113,17 @@ class CyberVPSAgent:
         if os.path.exists(p):
             try:
                 with open(p, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    if data.get("command_secret_dpapi") and not data.get("command_secret"):
+                        dec_cs = self._dpapi_unprotect_str(data.get("command_secret_dpapi"))
+                        if dec_cs:
+                            data["command_secret"] = dec_cs
+                    if data.get("token_dpapi") and not data.get("token"):
+                        dec_tok = self._dpapi_unprotect_str(data.get("token_dpapi"))
+                        if dec_tok:
+                            data["token"] = dec_tok
+                return data
             except Exception:
                 pass
         return {}
@@ -2039,11 +2132,36 @@ class CyberVPSAgent:
         p = self.get_config_path()
         try:
             os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
+            out = dict(data or {})
+            if out.get("command_secret"):
+                enc_cs = self._dpapi_protect_str(out["command_secret"])
+                if enc_cs:
+                    out["command_secret_dpapi"] = enc_cs
+                    out.pop("command_secret", None)
+                    out["dpapi_protected"] = True
+            tmp = p + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(out, f, indent=2)
+            os.replace(tmp, p)
+            self._apply_restrictive_acl(p)
             return True
         except Exception:
             return False
+
+    def _load_initial_command_secret(self):
+        env_cs = os.environ.get("CYBERVPS_COMMAND_SECRET")
+        if env_cs:
+            return env_cs.strip()
+        cfg = self.load_config() or {}
+        return str(cfg.get("command_secret") or "")
+
+    def persist_command_secret(self, secret):
+        if not secret or not isinstance(secret, str):
+            return
+        self.command_secret = secret.strip()
+        cfg = self.load_config() or {}
+        cfg["command_secret"] = self.command_secret
+        self.save_config(cfg)
 
     def persist_token(self, new_token):
         if not new_token:
@@ -10217,23 +10335,98 @@ class CyberVPSAgent:
         except Exception:
             pass
 
+    def _load_seen_nonces(self):
+        jf = getattr(self, "nonce_journal_file", None)
+        if not jf or not os.path.exists(jf):
+            return
+        try:
+            now_ms = int(time.time() * 1000)
+            cutoff = now_ms - 300000
+            with open(jf, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                with self._nonce_lock:
+                    self._seen_command_nonces = {str(k): int(v) for k, v in raw.items() if isinstance(v, (int, float)) and int(v) >= cutoff}
+        except Exception:
+            pass
+
+    def _save_seen_nonces_locked(self):
+        jf = getattr(self, "nonce_journal_file", None)
+        if not jf:
+            base = getattr(self, "base_dir", None)
+            if not base:
+                return
+            jf = os.path.join(base, "seen_nonces.json")
+            self.nonce_journal_file = jf
+        try:
+            os.makedirs(os.path.dirname(jf), exist_ok=True)
+            tmp = f"{jf}.tmp.{os.getpid()}.{threading.get_ident()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self._seen_command_nonces, f)
+            os.replace(tmp, jf)
+        except Exception:
+            pass
+
+    def _resolve_command_hmac_candidates(self, scope=""):
+        cands = []
+        dev_sec = getattr(self, "command_secret", "") or ""
+        if dev_sec and (scope == "device" or not scope):
+            cands.append(dev_sec)
+        if scope != "device" or not dev_sec:
+            for s in [
+                os.environ.get("CVPS_PAIRING_KEY"),
+                os.environ.get("PAIRING_KEY"),
+                os.environ.get("BOOTSTRAP_SECRET"),
+            ]:
+                if s and str(s).strip() not in cands:
+                    cands.append(str(s).strip())
+            if not cands:
+                cands.append("cybervps_ephemeral")
+        return cands
+
     def _verify_command_replay_guard(self, cmd):
+        if not isinstance(cmd, dict):
+            return False
         nonce = cmd.get("nonce")
         issued_at = cmd.get("issued_at")
-        if not nonce:
+        hmac_sig = cmd.get("hmac_sig")
+        has_dev_secret = bool(getattr(self, "command_secret", ""))
+        strict_mode = (os.environ.get("CYBERVPS_STRICT_COMMAND_AUTH") == "1") or has_dev_secret
+        # Fail closed when per-device secret / strict auth is active and caller omits nonce or signature
+        if strict_mode and (not nonce or not hmac_sig):
+            return False
+        if not nonce and not hmac_sig:
             return True
+        if not nonce:
+            return False
         try:
             now_ms = int(time.time() * 1000)
             if issued_at is not None and abs(now_ms - int(issued_at)) > 300000:
                 return False
+            if hmac_sig:
+                msg_type = str(cmd.get("type") or "")
+                payload = cmd.get("payload") if isinstance(cmd.get("payload"), dict) else {}
+                req_id = str(payload.get("request_id") or "")
+                ts_str = "" if issued_at is None else str(issued_at)
+                sign_input = f"{msg_type}:{req_id}:{nonce}:{ts_str}".encode("utf-8")
+                scope = str(cmd.get("sig_scope") or "")
+                sig_ok = False
+                for secret in self._resolve_command_hmac_candidates(scope):
+                    expected = hmac.new(secret.encode("utf-8"), sign_input, hashlib.sha256).hexdigest()
+                    if hmac.compare_digest(str(hmac_sig), expected):
+                        sig_ok = True
+                        break
+                if not sig_ok:
+                    return False
             with self._nonce_lock:
                 if nonce in self._seen_command_nonces:
                     return False
                 self._seen_command_nonces[nonce] = now_ms
+                cutoff = now_ms - 300000
                 if len(self._seen_command_nonces) > 2000:
-                    cutoff = now_ms - 300000
                     for k in [k for k, v in self._seen_command_nonces.items() if v < cutoff]:
                         del self._seen_command_nonces[k]
+                self._save_seen_nonces_locked()
         except Exception:
             return False
         return True
@@ -11293,16 +11486,44 @@ class CyberVPSAgent:
     # =========================================================================
     # ADMIN MAINTENANCE MODE (Session Scoping, Honest Notice, ACL Protection)
     # =========================================================================
+    def _is_windows_reparse_point(self, path_str):
+        if platform.system() != "Windows":
+            return os.path.islink(path_str)
+        try:
+            import ctypes
+            attrs = ctypes.windll.kernel32.GetFileAttributesW(str(path_str))
+            if attrs != -1 and (attrs & 0x0400):
+                return True
+        except Exception:
+            pass
+        return os.path.islink(path_str)
+
     def _is_maintenance_safe_path(self, raw_path):
         if not raw_path or not isinstance(raw_path, str) or "\x00" in raw_path or ".." in raw_path:
             return False
-        norm = os.path.normpath(raw_path.strip())
+        stripped = raw_path.strip()
+        if stripped.startswith("\\\\") or stripped.startswith("//"):
+            return False
+        if self._is_windows_reparse_point(stripped):
+            return False
+        resolved = os.path.realpath(stripped)
+        norm = os.path.normpath(resolved)
         upper = norm.rstrip("\\/").upper() or norm.upper()
-        forbidden = {
-            "", "/", "\\", "C:", "C:\\", "C:/", "C:\\WINDOWS", "C:/WINDOWS",
-            "/BIN", "/SBIN", "/USR", "/ETC", "/BOOT", "/SYS", "/PROC", "/VAR", "/LIB"
-        }
-        return upper not in forbidden and norm.upper() not in forbidden
+        if len(upper) == 2 and upper[1] == ":":
+            return False
+        forbidden_exact = {"", "/", "\\", "C:", "C:\\", "C:/"}
+        protected_prefixes = (
+            "C:\\WINDOWS", "C:\\PROGRAM FILES", "C:\\PROGRAM FILES (X86)",
+            "C:\\PROGRAMDATA\\MICROSOFT", "C:\\BOOT", "C:\\RECOVERY",
+            "C:\\SYSTEM VOLUME INFORMATION",
+            "/BIN", "/SBIN", "/USR", "/ETC", "/BOOT", "/SYS", "/PROC", "/VAR", "/LIB", "/ROOT"
+        )
+        if upper in forbidden_exact:
+            return False
+        for pref in protected_prefixes:
+            if upper == pref or upper.startswith(pref + ("\\" if platform.system() == "Windows" else "/")):
+                return False
+        return True
 
     def _enumerate_os_sessions(self):
         sessions = []
@@ -11977,6 +12198,12 @@ setInterval(tick,1000);tick();
         svc = str(payload.get("service_name") or "").strip()
         st = str(payload.get("startup_type") or "").lower().strip()
         try:
+            import re as _re
+            if not svc or not _re.match(r"^[A-Za-z0-9_.\- ]{1,128}$", svc):
+                raise ValueError("Invalid service_name format")
+            protected_svcs = {"cybervpsagent", "rpcss", "windefend", "eventlog", "bfe", "dnscache", "dhcp", "plugplay", "lsm", "samss", "wininit", "termservice"}
+            if st == "disabled" and svc.lower() in protected_svcs:
+                raise PermissionError(f"Refusing to disable protected critical Windows service '{svc}'")
             priv = self.get_privilege_info() if hasattr(self, "get_privilege_info") else {}
             if not (priv.get("is_elevated") or priv.get("is_admin") or priv.get("is_system") or priv.get("is_root")):
                 raise PermissionError("Administrator privileges required to modify Windows service configuration.")
@@ -12054,8 +12281,9 @@ setInterval(tick,1000);tick();
         pkg = str(payload.get("package_id") or "").strip()
         act = "uninstall" if payload.get("action") == "uninstall" else "install"
         try:
-            if not pkg or any(c in pkg for c in [";", "&", "|", "`", "$"]):
-                raise ValueError("Invalid package_id")
+            import re as _re
+            if not pkg or not _re.match(r"^[A-Za-z0-9._\-+]{1,160}$", pkg):
+                raise ValueError("Invalid package_id format")
             if platform.system() != "Windows":
                 raise RuntimeError("winget package manager is Windows-only")
             winget = shutil.which("winget")
@@ -12234,8 +12462,12 @@ setInterval(tick,1000);tick();
     def handle_network_port_check(self, payload):
         req_id = payload.get("request_id")
         host = str(payload.get("host") or "127.0.0.1").strip()
-        port = int(payload.get("port") or 80)
         try:
+            port = int(payload.get("port") or 80)
+            if port < 1 or port > 65535:
+                raise ValueError("Port must be between 1 and 65535")
+            if not host or len(host) > 255 or any(c in host for c in [" ", ";", "&", "|", "`", "$"]):
+                raise ValueError("Invalid host")
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             s.settimeout(3.0)
             err = s.connect_ex((host, port))
@@ -12249,17 +12481,58 @@ setInterval(tick,1000);tick();
         try:
             profiles, rules = [], []
             if platform.system() == "Windows":
-                ps = "Get-NetFirewallProfile | Select-Object Name,Enabled,DefaultInboundAction,DefaultOutboundAction | ConvertTo-Json -Compress; Write-Output '---'; Get-NetFirewallRule | Select-Object -First 40 Name,DisplayName,Enabled,Direction,Action | ConvertTo-Json -Compress"
-                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=12, creationflags=0x08000000)
-                parts = r.stdout.decode("utf-8", errors="ignore").split("---")
-                try:
-                    p = json.loads(parts[0].strip() or "[]")
-                    profiles = p if isinstance(p, list) else [p]
-                except Exception: pass
-                try:
-                    rl = json.loads((parts[1] if len(parts) > 1 else "").strip() or "[]")
-                    rules = rl if isinstance(rl, list) else [rl]
-                except Exception: pass
+                # Fast, privilege-safe (<2ms) read of active Windows Defender Firewall policy & rules via winreg
+                if winreg:
+                    prof_base = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy"
+                    for p_key, p_name in [("DomainProfile", "Domain"), ("StandardProfile", "Private"), ("PublicProfile", "Public")]:
+                        try:
+                            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{prof_base}\\{p_key}", 0, winreg.KEY_READ)
+                            enabled = True
+                            def_in = "Block"
+                            def_out = "Allow"
+                            try:
+                                enabled = bool(winreg.QueryValueEx(k, "EnableFirewall")[0])
+                            except Exception:
+                                pass
+                            try:
+                                def_in = "Allow" if winreg.QueryValueEx(k, "DefaultInboundAction")[0] == 0 else "Block"
+                            except Exception:
+                                pass
+                            try:
+                                def_out = "Block" if winreg.QueryValueEx(k, "DefaultOutboundAction")[0] == 1 else "Allow"
+                            except Exception:
+                                pass
+                            winreg.CloseKey(k)
+                            profiles.append({"Name": p_name, "Enabled": enabled, "DefaultInboundAction": def_in, "DefaultOutboundAction": def_out})
+                        except Exception:
+                            pass
+                    try:
+                        rk = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{prof_base}\\FirewallRules", 0, winreg.KEY_READ)
+                        idx = 0
+                        while len(rules) < 40:
+                            try:
+                                rname, rval, _ = winreg.EnumValue(rk, idx)
+                                idx += 1
+                                parts = dict(seg.split("=", 1) for seg in str(rval).split("|") if "=" in seg)
+                                rules.append({
+                                    "Name": rname,
+                                    "DisplayName": parts.get("Name") or rname,
+                                    "Enabled": parts.get("Active", "TRUE").upper() == "TRUE",
+                                    "Direction": "Inbound" if parts.get("Dir", "In").lower() == "in" else "Outbound",
+                                    "Action": parts.get("Action", "Allow")
+                                })
+                            except OSError:
+                                break
+                        winreg.CloseKey(rk)
+                    except Exception:
+                        pass
+                if not profiles:
+                    ps = "Get-NetFirewallProfile -ErrorAction SilentlyContinue | Select-Object Name,Enabled,DefaultInboundAction,DefaultOutboundAction | ConvertTo-Json -Compress"
+                    r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=8, creationflags=0x08000000)
+                    raw = r.stdout.decode("utf-8", errors="ignore").strip()
+                    if raw:
+                        p = json.loads(raw)
+                        profiles = p if isinstance(p, list) else [p]
             self._send_rpc_ok(req_id, {"profiles": profiles, "rules": rules})
         except Exception as e:
             self._send_rpc_err(req_id, e)
@@ -12270,7 +12543,10 @@ setInterval(tick,1000);tick();
             priv = self.get_privilege_info() if hasattr(self, "get_privilege_info") else {}
             if not (priv.get("is_elevated") or priv.get("is_admin") or priv.get("is_system") or priv.get("is_root")):
                 raise PermissionError("Administrator privileges required to modify Windows Firewall rules.")
-            name = str(payload.get("name") or "").strip().replace('"', '')
+            import re as _re
+            name = str(payload.get("name") or "").strip()
+            if not _re.match(r"^[A-Za-z0-9 _.\-()]{1,120}$", name):
+                raise ValueError("Invalid firewall rule name format")
             action = str(payload.get("action") or "").lower()
             if platform.system() != "Windows":
                 raise RuntimeError("Windows Firewall rule manager requires Windows")
@@ -12359,24 +12635,45 @@ setInterval(tick,1000);tick();
         except Exception as e:
             self._send_rpc_err(req_id, e)
 
+    def _is_protected_registry_path(self, path_str):
+        upper = str(path_str or "").strip().replace("/", "\\").rstrip("\\").upper()
+        if "\x00" in upper or ".." in upper:
+            return True
+        prefixes = [
+            "HKLM\\SAM", "HKLM\\SECURITY",
+            "HKEY_LOCAL_MACHINE\\SAM", "HKEY_LOCAL_MACHINE\\SECURITY",
+            "HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\LSA",
+            "HKEY_LOCAL_MACHINE\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\LSA",
+            "HKLM\\SYSTEM\\CURRENTCONTROLSET\\SERVICES\\CYBERVPSAGENT",
+            "HKEY_LOCAL_MACHINE\\SYSTEM\\CURRENTCONTROLSET\\SERVICES\\CYBERVPSAGENT",
+            "HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS NT\\CURRENTVERSION\\IMAGE FILE EXECUTION OPTIONS",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\MICROSOFT\\WINDOWS NT\\CURRENTVERSION\\IMAGE FILE EXECUTION OPTIONS"
+        ]
+        return any(upper == p or upper.startswith(p + "\\") for p in prefixes)
+
     def handle_registry_set(self, payload):
         req_id = payload.get("request_id")
         path_str = str(payload.get("path") or "")
-        upper = path_str.strip().replace("/", "\\").upper()
         try:
             if platform.system() != "Windows" or not winreg:
                 raise RuntimeError("Windows Registry Manager is Windows-only")
-            if any(upper == p or upper.startswith(p + "\\") for p in ["HKLM\\SAM", "HKLM\\SECURITY", "HKEY_LOCAL_MACHINE\\SAM", "HKEY_LOCAL_MACHINE\\SECURITY", "HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\LSA"]):
+            if self._is_protected_registry_path(path_str):
                 raise PermissionError("Refusing to write to critical protected registry hive")
             hive, subkey = self._split_reg_path(path_str)
             vname = str(payload.get("value_name") or "")
             vtype_str = str(payload.get("value_type") or "REG_SZ").upper()
             vdata = payload.get("value_data")
-            vtype = winreg.REG_DWORD if vtype_str == "REG_DWORD" else (winreg.REG_EXPAND_SZ if vtype_str == "REG_EXPAND_SZ" else winreg.REG_SZ)
-            if vtype == winreg.REG_DWORD:
-                vdata = int(vdata)
+            if vtype_str == "REG_DWORD":
+                vtype, vdata = winreg.REG_DWORD, int(vdata)
+            elif vtype_str == "REG_QWORD":
+                vtype, vdata = winreg.REG_QWORD, int(vdata)
+            elif vtype_str == "REG_MULTI_SZ":
+                vtype = winreg.REG_MULTI_SZ
+                vdata = vdata if isinstance(vdata, list) else str(vdata or "").splitlines()
+            elif vtype_str == "REG_EXPAND_SZ":
+                vtype, vdata = winreg.REG_EXPAND_SZ, str(vdata or "")
             else:
-                vdata = str(vdata or "")
+                vtype, vdata = winreg.REG_SZ, str(vdata or "")
             k = winreg.CreateKeyEx(hive, subkey, 0, winreg.KEY_SET_VALUE)
             winreg.SetValueEx(k, vname, 0, vtype, vdata)
             winreg.CloseKey(k)
@@ -12390,12 +12687,24 @@ setInterval(tick,1000);tick();
         try:
             if platform.system() != "Windows" or not winreg:
                 raise RuntimeError("Windows Registry Manager is Windows-only")
+            if self._is_protected_registry_path(key_path):
+                raise PermissionError("Refusing to restore protected registry path")
             hive, subkey = self._split_reg_path(key_path)
             k = winreg.CreateKeyEx(hive, subkey, 0, winreg.KEY_SET_VALUE)
             count = 0
             for val in (payload.get("values") or []):
-                vt = winreg.REG_DWORD if val.get("type") == "REG_DWORD" else winreg.REG_SZ
-                winreg.SetValueEx(k, val.get("name", ""), 0, vt, int(val["data"]) if vt == winreg.REG_DWORD else str(val.get("data", "")))
+                vts = str(val.get("type") or "REG_SZ").upper()
+                if vts == "REG_DWORD":
+                    winreg.SetValueEx(k, val.get("name", ""), 0, winreg.REG_DWORD, int(val["data"]))
+                elif vts == "REG_QWORD":
+                    winreg.SetValueEx(k, val.get("name", ""), 0, winreg.REG_QWORD, int(val["data"]))
+                elif vts == "REG_MULTI_SZ":
+                    d = val.get("data")
+                    winreg.SetValueEx(k, val.get("name", ""), 0, winreg.REG_MULTI_SZ, d if isinstance(d, list) else str(d or "").splitlines())
+                elif vts == "REG_EXPAND_SZ":
+                    winreg.SetValueEx(k, val.get("name", ""), 0, winreg.REG_EXPAND_SZ, str(val.get("data", "")))
+                else:
+                    winreg.SetValueEx(k, val.get("name", ""), 0, winreg.REG_SZ, str(val.get("data", "")))
                 count += 1
             winreg.CloseKey(k)
             self._send_rpc_ok(req_id, {"restored_count": count, "key_path": key_path})
@@ -12420,6 +12729,12 @@ setInterval(tick,1000);tick();
                     lv = lvl_map.get(str(payload["level"]).lower())
                     if lv:
                         filt.append(f"Level={lv}")
+                date_from = str(payload.get("date_from") or "").strip().replace("'", "")
+                date_to = str(payload.get("date_to") or "").strip().replace("'", "")
+                if date_from:
+                    filt.append(f"StartTime=[datetime]::Parse('{date_from}')")
+                if date_to:
+                    filt.append(f"EndTime=[datetime]::Parse('{date_to}')")
                 search = str(payload.get("search") or "").replace("'", "''")
                 where_clause = f" | Where-Object {{ $_.Message -like '*{search}*' }}" if search else ""
                 ps = f"Get-WinEvent -FilterHashtable @{{{'; '.join(filt)}}} -MaxEvents {limit} -ErrorAction SilentlyContinue{where_clause} | Select-Object TimeCreated,Id,LevelDisplayName,ProviderName,Message | ConvertTo-Json -Compress"
@@ -12439,16 +12754,18 @@ setInterval(tick,1000);tick();
         req_id = payload.get("request_id")
         try:
             installed, pending = [], []
+            online_scan = bool(payload.get("online"))
             if platform.system() == "Windows":
                 ps = "Get-HotFix -ErrorAction SilentlyContinue | Select-Object -First 25 HotFixID,Description,InstalledOn | ConvertTo-Json -Compress"
-                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=15, creationflags=0x08000000)
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=8, creationflags=0x08000000)
                 raw = r.stdout.decode("utf-8", errors="ignore").strip()
                 if raw:
                     p = json.loads(raw)
                     installed = p if isinstance(p, list) else [p]
                 try:
-                    ps_upd = "$s = New-Object -ComObject Microsoft.Update.Session; $sr = $s.CreateUpdateSearcher(); $res = $sr.Search('IsInstalled=0 and Type=\\'Software\\''); @($res.Updates | Select-Object -First 15 Title,IsDownloaded,MsrcSeverity) | ConvertTo-Json -Compress"
-                    ru = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_upd], capture_output=True, timeout=20, creationflags=0x08000000)
+                    online_flag = "$true" if online_scan else "$false"
+                    ps_upd = f"$s = New-Object -ComObject Microsoft.Update.Session; $sr = $s.CreateUpdateSearcher(); $sr.Online = {online_flag}; $res = $sr.Search('IsInstalled=0 and Type=\\'Software\\''); @($res.Updates | Select-Object -First 15 Title,IsDownloaded,MsrcSeverity) | ConvertTo-Json -Compress"
+                    ru = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_upd], capture_output=True, timeout=8, creationflags=0x08000000)
                     raw_u = ru.stdout.decode("utf-8", errors="ignore").strip()
                     if raw_u:
                         pu = json.loads(raw_u)
@@ -12465,7 +12782,56 @@ setInterval(tick,1000);tick();
             priv = self.get_privilege_info() if hasattr(self, "get_privilege_info") else {}
             if not (priv.get("is_elevated") or priv.get("is_admin") or priv.get("is_system") or priv.get("is_root")):
                 raise PermissionError("Administrator privileges required to trigger Windows Update installation.")
-            self._send_rpc_ok(req_id, {"status": "authorized_queued", "kb_ids": payload.get("kb_ids") or [], "reboot_scheduled": bool(payload.get("schedule_reboot"))})
+            kb_filter = [str(k).strip().upper() for k in (payload.get("kb_ids") or []) if str(k).strip()]
+            dry_run = bool(payload.get("dry_run"))
+            matched = []
+            install_status = "no_pending_updates"
+            if platform.system() == "Windows":
+                ps_search = (
+                    "$s = New-Object -ComObject Microsoft.Update.Session; "
+                    "$sr = $s.CreateUpdateSearcher(); "
+                    "$res = $sr.Search('IsInstalled=0 and Type=\\'Software\\''); "
+                    "@($res.Updates | Select-Object -First 20 Title, @{N='KB';E={($_.KBArticleIDs | ForEach-Object {'KB'+$_}) -join ','}}, IsDownloaded) | ConvertTo-Json -Compress"
+                )
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_search], capture_output=True, timeout=25, creationflags=0x08000000)
+                raw = r.stdout.decode("utf-8", errors="ignore").strip()
+                candidates = []
+                if raw:
+                    p = json.loads(raw)
+                    candidates = p if isinstance(p, list) else [p]
+                for c in candidates:
+                    kbs = str(c.get("KB") or "").upper()
+                    if not kb_filter or any(kb in kbs or kb in str(c.get("Title", "")).upper() for kb in kb_filter):
+                        matched.append(c)
+                if matched and not dry_run:
+                    kb_list_ps = ",".join([f"'{k}'" for k in kb_filter if k.isalnum()])
+                    ps_inst = (
+                        "$s = New-Object -ComObject Microsoft.Update.Session; "
+                        "$sr = $s.CreateUpdateSearcher(); $res = $sr.Search('IsInstalled=0 and Type=\\'Software\\''); "
+                        "$toInst = New-Object -ComObject Microsoft.Update.UpdateColl; "
+                        "$filter = @(" + kb_list_ps + "); "
+                        "foreach ($u in $res.Updates) { "
+                        "  $kbs = ($u.KBArticleIDs | ForEach-Object {'KB'+$_}); "
+                        "  if ($filter.Count -eq 0 -or ($kbs | Where-Object {$filter -contains $_})) { if ($u.EulaAccepted -eq $false) { $u.AcceptEula() }; [void]$toInst.Add($u) } "
+                        "}; "
+                        "if ($toInst.Count -gt 0) { "
+                        "  $dl = $s.CreateUpdateDownloader(); $dl.Updates = $toInst; [void]$dl.Download(); "
+                        "  $inst = $s.CreateUpdateInstaller(); $inst.Updates = $toInst; $ir = $inst.Install(); "
+                        "  @{result_code=$ir.ResultCode; reboot_required=$ir.RebootRequired; count=$toInst.Count} | ConvertTo-Json -Compress "
+                        "} else { @{result_code=0; reboot_required=$false; count=0} | ConvertTo-Json -Compress }"
+                    )
+                    ri = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_inst], capture_output=True, timeout=60, creationflags=0x08000000)
+                    raw_i = ri.stdout.decode("utf-8", errors="ignore").strip()
+                    if raw_i:
+                        inst_info = json.loads(raw_i)
+                        install_status = f"wua_result_{inst_info.get('result_code', 0)}"
+                elif matched and dry_run:
+                    install_status = "dry_run_matched"
+            reboot_scheduled = False
+            if bool(payload.get("schedule_reboot")) and platform.system() == "Windows" and not dry_run:
+                subprocess.run(["shutdown.exe", "/r", "/t", "60", "/c", "CyberVPS Authorized Maintenance Reboot"], capture_output=True, timeout=5, creationflags=0x08000000)
+                reboot_scheduled = True
+            self._send_rpc_ok(req_id, {"status": install_status, "kb_ids": kb_filter, "matched_updates": matched, "matched_count": len(matched), "reboot_scheduled": reboot_scheduled})
         except Exception as e:
             self._send_rpc_err(req_id, e)
 
@@ -12480,7 +12846,7 @@ setInterval(tick,1000);tick();
                 for raw_p in paths:
                     if not self._is_maintenance_safe_path(raw_p):
                         raise PermissionError(f"Protected OS path blocked from backup: {raw_p}")
-                    ap = os.path.abspath(raw_p)
+                    ap = os.path.realpath(raw_p)
                     if not os.path.exists(ap):
                         continue
                     if os.path.isfile(ap):
@@ -12491,6 +12857,8 @@ setInterval(tick,1000);tick();
                         for root_d, _dirs, files_d in os.walk(ap):
                             for fn in files_d:
                                 fp = os.path.join(root_d, fn)
+                                if os.path.islink(fp):
+                                    continue
                                 zf.write(fp, arcname=os.path.relpath(fp, base))
                                 file_count += 1
                                 if file_count >= 1000:
@@ -12512,14 +12880,17 @@ setInterval(tick,1000);tick();
             if not dst or not self._is_maintenance_safe_path(dst):
                 raise PermissionError("Invalid or protected restore destination")
             import zipfile, io
-            dst_abs = os.path.abspath(dst)
+            dst_abs = os.path.realpath(dst)
             os.makedirs(dst_abs, exist_ok=True)
             raw_bytes = base64.b64decode(b64)
             restored = 0
             with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
                 for member in zf.infolist():
+                    mode = (member.external_attr >> 16) & 0o170000
+                    if mode == 0o120000:
+                        raise PermissionError("Blocked symlink entry inside backup archive")
                     target_path = os.path.abspath(os.path.join(dst_abs, member.filename))
-                    if not target_path.startswith(dst_abs):
+                    if os.path.commonpath([dst_abs, target_path]) != dst_abs:
                         raise PermissionError("Blocked zip slip traversal path during restore")
                     zf.extract(member, dst_abs)
                     restored += 1
