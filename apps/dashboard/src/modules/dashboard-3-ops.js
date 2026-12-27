@@ -145,45 +145,74 @@
   }
 
   function injectOverviewStrip() {
-    const ov = document.getElementById('view-overview');
-    if (!ov || document.getElementById('c3-overview-strip')) return;
-    const strip = document.createElement('div');
-    strip.id = 'c3-overview-strip';
-    strip.className = 'card';
-    strip.style.cssText = 'margin-bottom:1rem; border:1px solid rgba(56,189,248,0.28);';
-    strip.innerHTML = `
-      <div class="card-header" style="padding:0.75rem 1.15rem; flex-wrap:wrap; gap:0.5rem;">
-        <div>
-          <div class="card-title" style="font-size:0.98rem;">🧭 CyberVPS 3.0 Fleet Breakdown <span class="badge badge-cyan" style="font-size:0.68rem;">Windows + Linux Command Center</span></div>
-        </div>
-        <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="window.CyberDeviceWorkspace && window.CyberDeviceWorkspace.open()">Open Device Workspace</button>
-          <button type="button" class="btn btn-secondary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="navigate('installer')">Installer Center</button>
-          <button type="button" class="btn btn-secondary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="navigate('jobs')">Jobs Center</button>
-        </div>
-      </div>
-      <div class="card-body" id="c3-ov-metrics" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:0.65rem; padding:0.85rem 1.15rem;"></div>
-    `;
-    ov.insertBefore(strip, ov.firstChild);
-    setInterval(refreshOverviewStrip, 3500);
-    setTimeout(refreshOverviewStrip, 400);
+    refreshOverview3();
+    setInterval(refreshOverview3, 3000);
+    setTimeout(refreshOverview3, 250);
   }
 
-  function refreshOverviewStrip() {
-    const box = document.getElementById('c3-ov-metrics');
-    if (!box) return;
+  async function refreshOverview3() {
+    const gr = document.getElementById('v3-greeting');
+    if (gr) {
+      const hr = new Date().getHours();
+      gr.textContent = hr < 12 ? 'Good morning.' : (hr < 18 ? 'Good afternoon.' : 'Good evening.');
+    }
+
     const raw = (window.appState && window.appState.machines) || [];
     const norm = window.CyberCapabilities ? raw.map(window.CyberCapabilities.normalizeDevice).filter(Boolean) : [];
     const winCount = norm.filter(d => d.platform === 'windows').length;
     const linCount = norm.filter(d => d.platform === 'linux').length;
     const online = norm.filter(d => d.status === 'online').length;
+    const offline = Math.max(0, norm.length - online);
     const stale = norm.filter(d => d.status === 'online' && d.stale).length;
-    box.innerHTML = `
-      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">ONLINE / TOTAL</div><div style="font-size:1.15rem; font-weight:700; color:#4ade80;">${online} / ${norm.length}</div></div>
-      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">WINDOWS HOSTS</div><div style="font-size:1.15rem; font-weight:700; color:#38bdf8;">${winCount}</div></div>
-      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">LINUX HOSTS</div><div style="font-size:1.15rem; font-weight:700; color:#a78bfa;">${linCount}</div></div>
-      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">STALE HEARTBEATS</div><div style="font-size:1.15rem; font-weight:700; color:${stale ? '#fbbf24' : '#94a3b8'};">${stale}</div></div>
-    `;
+    const healthPct = norm.length > 0 ? Math.round((online / norm.length) * 100) : null;
+
+    const elOn = document.getElementById('v3-kpi-online');
+    const elOff = document.getElementById('v3-kpi-offline');
+    const elOs = document.getElementById('v3-kpi-os-split');
+    const elSt = document.getElementById('v3-kpi-stale');
+    const elHp = document.getElementById('v3-kpi-health');
+    const elHl = document.getElementById('v3-kpi-health-label');
+    if (elOn) elOn.textContent = String(online);
+    if (elOff) elOff.textContent = String(offline);
+    if (elOs) elOs.textContent = `Windows: ${winCount} · Linux: ${linCount}`;
+    if (elSt) elSt.textContent = `${stale} stale heartbeats`;
+    if (elHp) elHp.textContent = healthPct !== null ? `${healthPct}%` : '—';
+    if (elHl) elHl.textContent = healthPct === null ? 'No enrolled devices' : (healthPct >= 80 ? 'Healthy' : 'Degraded');
+
+    const fleetBox = document.getElementById('v3-ov-fleet-body');
+    if (fleetBox) {
+      if (!norm.length) {
+        fleetBox.innerHTML = `<div style="padding:1.25rem; text-align:center; color:var(--text-muted); font-size:0.84rem;">No enrolled hosts yet. <button class="btn btn-primary" style="margin-left:0.5rem; padding:0.28rem 0.65rem; font-size:0.76rem;" onclick="navigate('installer')">Open Installer Center</button></div>`;
+      } else {
+        fleetBox.innerHTML = norm.slice(0, 6).map(d => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:0.55rem 0.7rem; border:1px solid var(--border-subtle); border-radius:8px; margin-bottom:0.45rem; background:var(--bg-base); gap:0.5rem; flex-wrap:wrap;">
+            <div style="cursor:pointer;" onclick="window.CyberDeviceWorkspace && window.CyberDeviceWorkspace.open('${esc(d.id)}')">
+              <div style="font-weight:600; font-size:0.84rem;">${esc(d.hostname)} <span class="badge ${d.status === 'online' ? 'badge-success' : 'badge-subtle'}" style="font-size:0.65rem;">${esc(d.status)}</span></div>
+              <div style="font-size:0.72rem; color:var(--text-muted);">${esc(d.distribution)} · ${esc(d.arch)} · ${esc(d.install_scope)} · ${esc(d.freshness)}</div>
+            </div>
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+              <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--accent-cyan);">CPU ${d.cpu_pct !== null ? esc(d.cpu_pct) + '%' : '—'}</span>
+              <button type="button" class="btn btn-primary" style="padding:0.22rem 0.55rem; font-size:0.71rem;" onclick="window.CyberDeviceWorkspace && window.CyberDeviceWorkspace.open('${esc(d.id)}')">Workspace</button>
+              <button type="button" class="btn btn-secondary" style="padding:0.22rem 0.5rem; font-size:0.71rem;" onclick="window.openTerminalForMachine && openTerminalForMachine('${esc(d.id)}')">SSH/Term</button>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    // Update Jobs & Sessions summary from live API if authorized
+    try {
+      const jobsRes = await req('/api/v1/jobs').catch(() => null);
+      if (jobsRes && Array.isArray(jobsRes.jobs)) {
+        const running = jobsRes.jobs.filter(j => j.status === 'running' || j.status === 'queued').length;
+        const sessEl = document.getElementById('v3-kpi-sessions');
+        const subEl = document.getElementById('v3-kpi-jobs-sub');
+        const miniEl = document.getElementById('v3-ov-jobs-mini');
+        if (sessEl) sessEl.textContent = String(running + online);
+        if (subEl) subEl.textContent = `${running} active · ${jobsRes.jobs.length} total jobs`;
+        if (miniEl) miniEl.innerHTML = `<div style="padding:0.5rem 0.65rem; border:1px solid var(--border-subtle); border-radius:6px; display:flex; justify-content:space-between; align-items:center;"><span>Background Jobs: <strong>${running} running</strong> / ${jobsRes.jobs.length} logged</span><button type="button" class="btn btn-secondary" style="padding:0.2rem 0.5rem; font-size:0.7rem;" onclick="navigate('jobs')">Jobs Center</button></div>`;
+      }
+    } catch (_) {}
   }
 
   window.Cyber3Ops = {

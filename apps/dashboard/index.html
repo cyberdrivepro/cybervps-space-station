@@ -28,43 +28,43 @@
       --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-mono: 'Geist Mono', "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 
-      /* Dark Theme (Default) */
-      --bg-base: #080b11;
-      --bg-subtle: #0d121c;
-      --bg-surface: #121826;
-      --bg-surface-elevated: #182033;
-      --bg-surface-hover: #1e2840;
-      --border-subtle: #1e293b;
-      --border-strong: #334155;
+      /* CyberVPS 3.0 Advanced Operations Dark Theme */
+      --bg-base: #060911;
+      --bg-subtle: #0b111e;
+      --bg-surface: #0f172a;
+      --bg-surface-elevated: #162033;
+      --bg-surface-hover: #1e293b;
+      --border-subtle: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
       
       --text-primary: #f8fafc;
-      --text-secondary: #94a3b8;
+      --text-secondary: #cbd5e1;
       --text-muted: #64748b;
       
-      --accent-cyan: #00f0ff;
-      --accent-cyan-dim: rgba(0, 240, 255, 0.12);
-      --accent-cyan-glow: rgba(0, 240, 255, 0.25);
-      --accent-violet: #8b5cf6;
-      --accent-violet-dim: rgba(139, 92, 246, 0.12);
-      --accent-violet-glow: rgba(139, 92, 246, 0.25);
+      --accent-cyan: #06b6d4;
+      --accent-cyan-dim: rgba(6, 182, 212, 0.14);
+      --accent-cyan-glow: rgba(6, 182, 212, 0.28);
+      --accent-violet: #6366f1;
+      --accent-violet-dim: rgba(99, 102, 241, 0.14);
+      --accent-violet-glow: rgba(99, 102, 241, 0.25);
       
       --status-success: #10b981;
-      --status-success-dim: rgba(16, 185, 129, 0.12);
+      --status-success-dim: rgba(16, 185, 129, 0.14);
       --status-warning: #f59e0b;
-      --status-warning-dim: rgba(245, 158, 11, 0.12);
+      --status-warning-dim: rgba(245, 158, 11, 0.14);
       --status-danger: #ef4444;
-      --status-danger-dim: rgba(239, 68, 68, 0.12);
+      --status-danger-dim: rgba(239, 68, 68, 0.14);
 
       --radius-sm: 6px;
       --radius-md: 10px;
       --radius-lg: 14px;
-      --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.25);
-      --shadow-md: 0 4px 12px 0 rgba(0, 0, 0, 0.35);
-      --shadow-lg: 0 12px 32px 0 rgba(0, 0, 0, 0.5);
+      --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 6px 18px 0 rgba(0, 0, 0, 0.45);
+      --shadow-lg: 0 16px 40px 0 rgba(0, 0, 0, 0.6);
 
-      --sidebar-width: 260px;
-      --header-height: 64px;
-      --transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      --sidebar-width: 252px;
+      --header-height: 62px;
+      --transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     [data-theme="light"] {
@@ -982,74 +982,76 @@
   <!-- Mobile Drawer Overlay -->
   <div id="sidebar-overlay" onclick="toggleSidebar()"></div>
 
-  <!-- Left Sidebar (Application Shell) -->
+  <!-- Left Sidebar (CyberVPS 3.0 Operations Shell) -->
   <aside id="app-sidebar">
-    <div class="brand">
-      <div class="brand-mark">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#040914" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-      </div>
-      <div class="brand-info">
-        <span class="brand-title">CYBERVPS</span>
-        <span class="brand-subtitle">Space Station</span>
+    <div class="brand" style="padding:1rem 1.15rem; justify-content:space-between;">
+      <div style="display:flex; align-items:center; gap:0.7rem;">
+        <div class="brand-mark" style="width:32px; height:32px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#040914" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        </div>
+        <div class="brand-info">
+          <span class="brand-title" style="letter-spacing:0.06em;">CYBERVPS <span style="color:var(--accent-cyan); font-size:0.72rem;">3.0</span></span>
+          <span class="brand-subtitle" style="font-size:0.62rem;">Advanced Operations</span>
+        </div>
       </div>
     </div>
 
-    <div class="nav-section">Operations</div>
+    <div class="nav-section" style="display:none;">Operations</div>
     <ul class="nav-list">
-      <li><a class="nav-item active" onclick="navigate('overview')"><svg viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Overview</a></li>
-      <li><a class="nav-item" onclick="navigate('machines')"><svg viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>Instances Fleet</a></li>
-      <li><a class="nav-item" onclick="navigate('device-workspace')">🧩 Device Workspace</a></li>
-      <li><a class="nav-item" onclick="navigate('jobs')">⚙️ Jobs Center</a></li>
-      <li><a class="nav-item" onclick="navigate('installer')">📦 Installer Center</a></li>
-      <li><a class="nav-item" onclick="navigate('recovery')"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>Disaster Recovery</a></li>
-      <li><a class="nav-item" onclick="navigate('apps')"><svg viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>Applications</a></li>
-      <li><a class="nav-item" onclick="navigate('desktop')"><svg viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/><circle cx="12" cy="10" r="2"/></svg>Remote Desktop</a></li>
-      <li><a class="nav-item" onclick="navigate('maintenance')"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4l3 2"/></svg>Admin Maintenance Mode</a></li>
-      <li><a class="nav-item" onclick="navigate('sessions')">👥 Session Manager</a></li>
-      <li><a class="nav-item" onclick="navigate('processes')">⚡ Processes Tree</a></li>
-      <li><a class="nav-item" onclick="navigate('monitoring')">📈 System Monitoring</a></li>
-      <li><a class="nav-item" onclick="navigate('hardware')">🖥️ Hardware</a></li>
-      <li><a class="nav-item" onclick="navigate('network')">🌐 Network</a></li>
-      <li><a class="nav-item" onclick="navigate('firewall')">🧱 Firewall</a></li>
-      <li><a class="nav-item" onclick="navigate('registry')">🗝️ Registry Manager</a></li>
-      <li><a class="nav-item" onclick="navigate('eventviewer')">📜 Event Viewer</a></li>
-      <li><a class="nav-item" onclick="navigate('updates')">🔄 Windows Update</a></li>
-      <li><a class="nav-item" onclick="navigate('backups')">💾 Backup & Restore</a></li>
-      <li><a class="nav-item" onclick="navigate('automation')">🤖 Automation</a></li>
-      <li><a class="nav-item" onclick="navigate('agents')">🛰️ Agent Management</a></li>
-      <li><a class="nav-item" onclick="navigate('connectivity')">🔌 Connectivity &amp; SSH</a></li>
-      <li><a class="nav-item" onclick="navigate('resilience')">🛡️ Resilience &amp; Integrity</a></li>
-      <li><a class="nav-item" onclick="navigate('copilot')">🧠 AI Remote Copilot</a></li>
-      <li><a class="nav-item" onclick="navigate('wall')">🖥️ Multi-PC Wall</a></li>
-      <li><a class="nav-item" onclick="navigate('backends')"><svg viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 9 6 6m0-6-6 6"/></svg>Multi-Backend HA</a></li>
-      <li><a class="nav-item" onclick="navigate('hosting')"><svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>Custom Hosting</a></li>
-      <li><a class="nav-item" onclick="navigate('infra')"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>WireGuard & Infra</a></li>
-      <li><a class="nav-item" onclick="navigate('details')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>Device Intel (Neofetch)</a></li>
-      <li><a class="nav-item" onclick="navigate('files')"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>File Manager (SFTP)</a></li>
-      <li><a class="nav-item" onclick="navigate('terminal')"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>Web Terminal</a></li>
-      <li><a class="nav-item" onclick="navigate('services')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Processes & Services</a></li>
-      <li><a class="nav-item" onclick="navigate('bridge')"><svg viewBox="0 0 24 24"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>TCP Port Bridge</a></li>
-      <li><a class="nav-item" onclick="navigate('vpn')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20M2 12h20"/></svg>Virtual Mesh</a></li>
-      <li><a class="nav-item" onclick="navigate('ports')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>All-Port Explorer</a></li>
-      <li><a class="nav-item" onclick="navigate('tunnels')"><svg viewBox="0 0 24 24"><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Public Tunnels</a></li>
-      <li><a class="nav-item" onclick="navigate('replit')"><svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="8 10 12 14 8 18"/><line x1="14" x2="18" y1="18" y2="18"/></svg>Replit VPS Lab</a></li>
-      <li><a class="nav-item" onclick="navigate('doctor')"><svg viewBox="0 0 24 24"><path d="m22 12-4-4v3H3v2h15v3l4-4z"/><circle cx="12" cy="12" r="10"/></svg>System Doctor</a></li>
-      <li><a class="nav-item" onclick="navigate('logs')"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/></svg>Activity Logs</a></li>
-      <li><a class="nav-item" onclick="navigate('security')"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Obsidian Security & Blackout</a></li>
-      <li><a class="nav-item" onclick="navigate('integrations')"><svg viewBox="0 0 24 24" style="stroke:var(--accent-cyan); fill:none; stroke-width:2;"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Open-Source Hub</a></li>
-      <li><a class="nav-item" onclick="navigate('settings')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</a></li>
+      <li><a class="nav-item active" onclick="navigate('overview')">Overview</a></li>
+      <li><a class="nav-item" onclick="navigate('wall')">Fleet Wall</a></li>
+      <li><a class="nav-item" onclick="navigate('machines')">Devices &amp; Fleet</a></li>
+      <li><a class="nav-item" onclick="navigate('device-workspace')">Device Workspace</a></li>
+      <li><a class="nav-item" onclick="navigate('vpn')">Virtual Mesh</a></li>
+      <li><a class="nav-item" onclick="navigate('bridge')">Port Bridges</a></li>
+      <li><a class="nav-item" onclick="navigate('infra')">Network Topology</a></li>
+      <li><a class="nav-item" onclick="navigate('desktop')">Remote Desktop</a></li>
+      <li><a class="nav-item" onclick="navigate('terminal')">Web Terminal</a></li>
+      <li><a class="nav-item" onclick="navigate('connectivity')">Connection &amp; SSH Center</a></li>
+      <li><a class="nav-item" onclick="navigate('sessions')">Remote Sessions</a></li>
+      <li><a class="nav-item" onclick="navigate('files')">File Manager</a></li>
+      <li><a class="nav-item" onclick="navigate('tunnels')">Public Tunnels</a></li>
+      <li><a class="nav-item" onclick="navigate('ports')">All-Port Explorer</a></li>
+      <li><a class="nav-item" onclick="navigate('apps')">Applications</a></li>
+      <li><a class="nav-item" onclick="navigate('processes')">Processes</a></li>
+      <li><a class="nav-item" onclick="navigate('services')">Services</a></li>
+      <li><a class="nav-item" onclick="navigate('monitoring')">Monitoring</a></li>
+      <li><a class="nav-item" onclick="navigate('hardware')">Hardware</a></li>
+      <li><a class="nav-item" onclick="navigate('details')">Device Intel</a></li>
+      <li><a class="nav-item" onclick="navigate('network')">Network Center</a></li>
+      <li><a class="nav-item" onclick="navigate('firewall')">Firewall</a></li>
+      <li><a class="nav-item" onclick="navigate('eventviewer')">Event Viewer</a></li>
+      <li><a class="nav-item" onclick="navigate('registry')">Registry (Win)</a></li>
+      <li><a class="nav-item" onclick="navigate('updates')">Updates</a></li>
+      <li><a class="nav-item" onclick="navigate('backups')">Backups</a></li>
+      <li><a class="nav-item" onclick="navigate('recovery')">Disaster Recovery</a></li>
+      <li><a class="nav-item" onclick="navigate('automation')">Automation Studio</a></li>
+      <li><a class="nav-item" onclick="navigate('jobs')">Jobs Center</a></li>
+      <li><a class="nav-item" onclick="navigate('security')">Security Center</a></li>
+      <li><a class="nav-item" onclick="navigate('maintenance')">Maintenance Mode</a></li>
+      <li><a class="nav-item" onclick="navigate('resilience')">Resilience &amp; Integrity</a></li>
+      <li><a class="nav-item" onclick="navigate('logs')">Audit Logs</a></li>
+      <li><a class="nav-item" onclick="navigate('installer')">Installer Center</a></li>
+      <li><a class="nav-item" onclick="navigate('agents')">Agent Management</a></li>
+      <li><a class="nav-item" onclick="navigate('backends')">Multi-Backend HA</a></li>
+      <li><a class="nav-item" onclick="navigate('hosting')">Custom Hosting</a></li>
+      <li><a class="nav-item" onclick="navigate('copilot')">AI Remote Copilot</a></li>
+      <li><a class="nav-item" onclick="navigate('doctor')">System Doctor</a></li>
+      <li><a class="nav-item" onclick="navigate('integrations')">Integrations Hub</a></li>
+      <li><a class="nav-item" onclick="navigate('replit')">VPS Lab</a></li>
+      <li><a class="nav-item" onclick="navigate('settings')">Control Plane Settings</a></li>
     </ul>
 
     <div class="sidebar-footer">
-      <div style="font-size:0.75rem; color:var(--text-muted); font-weight:600;">CONTROL PLANE</div>
+      <div style="font-size:0.7rem; color:var(--text-muted); font-weight:700; letter-spacing:0.06em;">CONTROL PLANE</div>
       <div id="backend-status-pill" class="status-pill">
         <span class="pulse-dot" id="status-dot"></span>
         <span id="status-label">Connecting...</span>
       </div>
-      <div id="status-endpoint" style="font-family:var(--font-mono); font-size:0.7rem; color:var(--text-muted); word-break:break-all;"></div>
-      <div style="margin-top:0.6rem; padding-top:0.45rem; border-top:1px solid rgba(255,255,255,0.06); display:flex; justify-content:space-between; align-items:center; font-size:0.68rem; color:var(--text-muted);">
-        <span id="footer-build-ver">v2.3.0 Ultra</span>
-        <span id="footer-build-sha" style="font-family:var(--font-mono); color:var(--accent-cyan); font-weight:600; cursor:pointer;" title="Deployed Git Commit" onclick="navigate('settings')">0750906</span>
+      <div id="status-endpoint" style="font-family:var(--font-mono); font-size:0.68rem; color:var(--text-muted); word-break:break-all;"></div>
+      <div style="margin-top:0.45rem; padding-top:0.45rem; border-top:1px solid rgba(148,163,184,0.1); display:flex; justify-content:space-between; align-items:center; font-size:0.68rem; color:var(--text-muted);">
+        <span id="footer-build-ver">v3.0 Command</span>
+        <span id="footer-build-sha" style="font-family:var(--font-mono); color:var(--accent-cyan); font-weight:600; cursor:pointer;" title="Control Plane Settings" onclick="navigate('settings')">live</span>
       </div>
     </div>
   </aside>
@@ -1125,107 +1127,109 @@
         </div>
       </div>
 
-      <!-- VIEW: OVERVIEW -->
+      <!-- VIEW: OVERVIEW (CYBERVPS 3.0 COMMAND CENTER) -->
       <div id="view-overview" class="view-panel">
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <span class="kpi-label">Enrolled Instances</span>
+        <!-- Command Hero Bar -->
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:1rem; margin-bottom:1.25rem;">
+          <div>
+            <div style="font-size:0.72rem; font-weight:700; letter-spacing:0.12em; color:var(--accent-cyan); text-transform:uppercase;">COMMAND CENTER / OVERVIEW</div>
+            <h1 id="v3-greeting" style="font-size:1.55rem; font-weight:700; margin:0.2rem 0 0.15rem; letter-spacing:-0.02em;">Operations Overview</h1>
+            <div style="font-size:0.84rem; color:var(--text-secondary);">Real-time Windows &amp; Linux fleet health, active sessions, background jobs, and ingress routes.</div>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+            <button type="button" class="btn btn-primary" onclick="navigate('installer')" style="font-size:0.8rem;">+ Enroll / Generate Installer</button>
+            <button type="button" class="btn btn-secondary" onclick="window.CyberDeviceWorkspace && window.CyberDeviceWorkspace.open()" style="font-size:0.8rem;">Device Workspace</button>
+            <button type="button" class="btn btn-secondary" onclick="navigate('wall')" style="font-size:0.8rem;">Fleet Wall</button>
+          </div>
+        </div>
+
+        <!-- Flagship 5-Card Real-Time Operations KPI Grid -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:0.9rem; margin-bottom:1.25rem;">
+          <div class="kpi-card" style="cursor:pointer;" onclick="navigate('machines')">
+            <span class="kpi-label">TOTAL DEVICES</span>
             <span class="kpi-value" id="kpi-machines">0</span>
-            <span class="kpi-subtext" id="kpi-machines-sub">0 online in fleet</span>
+            <span class="kpi-subtext" id="kpi-machines-sub">0 registered</span>
           </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Active Port Bridges</span>
-            <span class="kpi-value" id="kpi-bridges" style="color:var(--accent-cyan);">0</span>
-            <span class="kpi-subtext">Mapped to 127.0.0.1</span>
+          <div class="kpi-card" style="cursor:pointer; border-color:rgba(16,185,129,0.28);" onclick="navigate('machines')">
+            <span class="kpi-label">ONLINE</span>
+            <span class="kpi-value" id="v3-kpi-online" style="color:var(--status-success);">0</span>
+            <span class="kpi-subtext" id="v3-kpi-os-split">Windows: 0 · Linux: 0</span>
           </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Virtual Network Mesh</span>
-            <span class="kpi-value" id="kpi-vpn" style="color:var(--accent-violet);">10.77.0.0/24</span>
-            <span class="kpi-subtext" id="kpi-vpn-sub">0 peers allocated</span>
+          <div class="kpi-card" style="cursor:pointer;" onclick="navigate('machines')">
+            <span class="kpi-label">OFFLINE</span>
+            <span class="kpi-value" id="v3-kpi-offline" style="color:var(--text-secondary);">0</span>
+            <span class="kpi-subtext" id="v3-kpi-stale">0 stale heartbeats</span>
           </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Discovered Sockets</span>
-            <span class="kpi-value" id="kpi-ports">0</span>
-            <span class="kpi-subtext">Ports 1–65535</span>
+          <div class="kpi-card" style="cursor:pointer;" onclick="navigate('sessions')">
+            <span class="kpi-label">ACTIVE SESSIONS &amp; JOBS</span>
+            <span class="kpi-value" id="v3-kpi-sessions" style="color:var(--accent-cyan);">0</span>
+            <span class="kpi-subtext" id="v3-kpi-jobs-sub">0 background jobs</span>
           </div>
-        </div>
-
-        <!-- Infrastructure Health Status Board -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">Infrastructure Health Board</div>
-              <div class="card-desc">Real-time status of control plane services and networking engines</div>
-            </div>
-            <span id="health-timestamp" class="badge badge-subtle">Never checked</span>
-          </div>
-          <div class="card-body">
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:1rem;">
-              <div style="padding:0.75rem; background:var(--bg-base); border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
-                <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase;">Backend API</div>
-                <div style="font-weight:600; font-size:1rem; margin-top:0.25rem;" id="board-backend-status">Checking...</div>
-              </div>
-              <div style="padding:0.75rem; background:var(--bg-base); border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
-                <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase;">Mode A (Port Bridge)</div>
-                <div style="font-weight:600; font-size:1rem; margin-top:0.25rem; color:var(--accent-cyan);" id="board-bridge-status">Active (1-65535)</div>
-              </div>
-              <div style="padding:0.75rem; background:var(--bg-base); border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
-                <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase;">Mode B (Virtual Mesh)</div>
-                <div style="font-weight:600; font-size:1rem; margin-top:0.25rem; color:var(--accent-violet);" id="board-vpn-status">10.77.0.0/24 CIDR</div>
-              </div>
-              <div style="padding:0.75rem; background:var(--bg-base); border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
-                <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase;">Remote Access Tunnel</div>
-                <div style="font-weight:600; font-size:1rem; margin-top:0.25rem;" id="board-tunnel-status">Localhost only</div>
-              </div>
-            </div>
+          <div class="kpi-card" style="cursor:pointer; border-color:rgba(99,102,241,0.3);" onclick="navigate('doctor')">
+            <span class="kpi-label">FLEET HEALTH</span>
+            <span class="kpi-value" id="v3-kpi-health" style="color:var(--accent-violet);">—</span>
+            <span class="kpi-subtext" id="v3-kpi-health-label">Awaiting devices</span>
           </div>
         </div>
 
-        <!-- Onboarding Quick Start -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">Quick Onboarding — Connect Any System</div>
-              <div class="card-desc">Execute these 1-line self-installers on any Linux VPS or Windows machine to enroll them into this hub.</div>
+        <!-- 2-Column Advanced Operations Command Grid -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(360px, 1fr)); gap:1rem; margin-bottom:1.15rem;">
+          <!-- Left: Live Fleet Health & Resource Summary -->
+          <div class="card">
+            <div class="card-header" style="padding:0.9rem 1.15rem;">
+              <div>
+                <div class="card-title" style="font-size:0.95rem;">Live Fleet Operations &amp; Platform Split</div>
+                <div class="card-desc">Click any connected node below to open its Unified Device Workspace</div>
+              </div>
+              <button class="btn btn-secondary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="navigate('machines')">All Devices</button>
+            </div>
+            <div class="card-body" id="v3-ov-fleet-body" style="padding:0.9rem 1.15rem;">
+              <div style="color:var(--text-muted); font-size:0.82rem;">Syncing device telemetry...</div>
             </div>
           </div>
-          <div class="card-body">
-            <div style="font-size:0.8rem; font-weight:600; color:var(--text-secondary); margin-bottom:0.25rem;">Linux VPS, Debian, Ubuntu, Termux, Non-Root Shell:</div>
-            <div class="copy-block">
-              <code id="cmd-linux">curl -fsSL https://raw.githubusercontent.com/cyberdrivepro/cybervps-space-station/main/install.sh -o install.sh && sh install.sh</code>
-              <button class="btn btn-secondary" onclick="copyText('cmd-linux')">Copy</button>
-            </div>
 
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:1rem; margin-bottom:0.25rem;">
-              <span style="font-size:0.8rem; font-weight:600; color:var(--text-secondary);">Windows PowerShell (1-Click Zero-Prompt Provisioning):</span>
-              <div style="display:flex; align-items:center; gap:0.5rem;">
-                <span id="win-ticket-badge" style="font-size:0.7rem; color:var(--text-muted); font-family:var(--font-mono);">⚡ Ready</span>
-                <button class="btn btn-sm btn-outline" onclick="refreshOneClickTicket()" style="font-size:0.7rem; padding:2px 8px; cursor:pointer;">⚡ Refresh One-Click Ticket</button>
+          <!-- Right: Infrastructure & Ingress Routes Summary -->
+          <div class="card">
+            <div class="card-header" style="padding:0.9rem 1.15rem;">
+              <div>
+                <div class="card-title" style="font-size:0.95rem;">Control Plane &amp; Ingress Health</div>
+                <div class="card-desc">Live API, Port Bridges, Virtual Mesh &amp; Tunnel routes</div>
               </div>
+              <span id="health-timestamp" class="badge badge-subtle">Never checked</span>
             </div>
-            <div class="copy-block">
-              <code id="cmd-win">& ([scriptblock]::Create(((Invoke-RestMethod 'https://raw.githubusercontent.com/cyberdrivepro/cybervps-space-station/main/install.ps1').TrimStart([char]65279))))</code>
-              <button class="btn btn-secondary" onclick="copyText('cmd-win')">Copy</button>
-            </div>
-            <div style="margin-top:1rem; display:flex; gap:0.75rem; flex-wrap:wrap; align-items:center;">
-              <a href="./install/" class="btn btn-primary" style="text-decoration:none; display:inline-flex; align-items:center; gap:0.5rem; font-size:0.85rem; padding:6px 14px;">
-                <span>⚡</span> Open Browser 1-Click Installer (Zero SmartScreen)
-              </a>
-              <a href="./install.cmd" class="btn btn-secondary" style="text-decoration:none; display:inline-flex; align-items:center; gap:0.5rem; font-size:0.85rem; padding:6px 14px;">
-                <span>📥</span> Download 1-Click .cmd Launcher
-              </a>
+            <div class="card-body" style="padding:0.9rem 1.15rem;">
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.65rem;">
+                <div style="padding:0.65rem; background:var(--bg-base); border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
+                  <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase;">Control API</div>
+                  <div style="font-weight:600; font-size:0.88rem; margin-top:0.2rem;" id="board-backend-status">Checking...</div>
+                </div>
+                <div style="padding:0.65rem; background:var(--bg-base); border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
+                  <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase;">Port Bridges (<span id="kpi-bridges">0</span>)</div>
+                  <div style="font-weight:600; font-size:0.88rem; margin-top:0.2rem; color:var(--accent-cyan);" id="board-bridge-status">Active (1-65535)</div>
+                </div>
+                <div style="padding:0.65rem; background:var(--bg-base); border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
+                  <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase;">Virtual Mesh (<span id="kpi-vpn">10.77.0.0/24</span>)</div>
+                  <div style="font-weight:600; font-size:0.82rem; margin-top:0.2rem; color:var(--accent-violet);" id="board-vpn-status">0 peers allocated</div>
+                  <span id="kpi-vpn-sub" style="display:none;">0 peers</span>
+                </div>
+                <div style="padding:0.65rem; background:var(--bg-base); border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
+                  <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase;">Ingress &amp; Sockets (<span id="kpi-ports">0</span>)</div>
+                  <div style="font-weight:600; font-size:0.82rem; margin-top:0.2rem;" id="board-tunnel-status">Localhost only</div>
+                </div>
+              </div>
+              <div id="v3-ov-jobs-mini" style="margin-top:0.75rem; font-size:0.78rem; color:var(--text-secondary);"></div>
             </div>
           </div>
         </div>
 
-        <!-- Recent Audit Events -->
-        <div class="card">
-          <div class="card-header">
+        <!-- Recent Activity Audit Trail -->
+        <div class="card" style="margin-bottom:1rem;">
+          <div class="card-header" style="padding:0.85rem 1.15rem;">
             <div>
-              <div class="card-title">Recent Activity Audit Trail</div>
-              <div class="card-desc">Real-time ledger of network operations and connection lifecycle events</div>
+              <div class="card-title" style="font-size:0.95rem;">Live Activity &amp; Audit Feed</div>
+              <div class="card-desc">Real-time record of administrative actions, enrollments, security checks, and state changes</div>
             </div>
-            <button class="btn btn-secondary" onclick="navigate('logs')">View All Logs</button>
+            <button class="btn btn-secondary" style="font-size:0.76rem;" onclick="navigate('logs')">Open Audit Logs</button>
           </div>
           <div class="table-container">
             <table>
@@ -1239,13 +1243,44 @@
                 </tr>
               </thead>
               <tbody id="overview-audit-table">
-                <tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">No audit events recorded yet.</td></tr>
+                <tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:1.75rem;">No audit events recorded yet.</td></tr>
               </tbody>
             </table>
           </div>
         </div>
 
-        <div id="security-center-root" style="margin-top:1.25rem;"></div>
+        <!-- Compact Collapsible Quick Connect Onboarding Drawer -->
+        <details class="card" style="margin-bottom:1rem;">
+          <summary style="padding:0.85rem 1.15rem; cursor:pointer; font-weight:600; font-size:0.88rem; list-style:none; display:flex; justify-content:space-between; align-items:center;">
+            <span>⚡ Quick Device Enrollment Commands (Windows 1-Click EXE · PowerShell · Linux)</span>
+            <span style="font-size:0.74rem; color:var(--accent-cyan);">Expand / Collapse</span>
+          </summary>
+          <div class="card-body" style="border-top:1px solid var(--border-subtle);">
+            <div style="font-size:0.78rem; font-weight:600; color:var(--text-secondary); margin-bottom:0.25rem;">Linux VPS / Server / Debian / Ubuntu:</div>
+            <div class="copy-block">
+              <code id="cmd-linux">curl -fsSL https://raw.githubusercontent.com/cyberdrivepro/cybervps-space-station/main/install.sh -o install.sh && sh install.sh</code>
+              <button class="btn btn-secondary" onclick="copyText('cmd-linux')">Copy</button>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.85rem; margin-bottom:0.25rem;">
+              <span style="font-size:0.78rem; font-weight:600; color:var(--text-secondary);">Windows PowerShell Enrollment:</span>
+              <div style="display:flex; align-items:center; gap:0.5rem;">
+                <span id="win-ticket-badge" style="font-size:0.7rem; color:var(--text-muted); font-family:var(--font-mono);">⚡ Ready</span>
+                <button class="btn btn-sm btn-outline" onclick="refreshOneClickTicket()" style="font-size:0.7rem; padding:2px 8px; cursor:pointer;">⚡ Refresh One-Click Ticket</button>
+              </div>
+            </div>
+            <div class="copy-block">
+              <code id="cmd-win">& ([scriptblock]::Create(((Invoke-RestMethod 'https://raw.githubusercontent.com/cyberdrivepro/cybervps-space-station/main/install.ps1').TrimStart([char]65279))))</code>
+              <button class="btn btn-secondary" onclick="copyText('cmd-win')">Copy</button>
+            </div>
+            <div style="margin-top:0.85rem; display:flex; gap:0.65rem; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-primary" onclick="navigate('installer')" style="font-size:0.8rem;">📦 Open Full Installer Center</button>
+              <a href="./install/" class="btn btn-secondary" style="text-decoration:none; font-size:0.8rem;">⚡ Browser 1-Click Installer</a>
+              <a href="./install.cmd" class="btn btn-secondary" style="text-decoration:none; font-size:0.8rem;">📥 Download .cmd</a>
+            </div>
+          </div>
+        </details>
+
+        <div id="security-center-root" style="margin-top:0.5rem;"></div>
       </div>
 
       <!-- VIEW: INSTANCES FLEET -->
@@ -25819,45 +25854,74 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   function injectOverviewStrip() {
-    const ov = document.getElementById('view-overview');
-    if (!ov || document.getElementById('c3-overview-strip')) return;
-    const strip = document.createElement('div');
-    strip.id = 'c3-overview-strip';
-    strip.className = 'card';
-    strip.style.cssText = 'margin-bottom:1rem; border:1px solid rgba(56,189,248,0.28);';
-    strip.innerHTML = `
-      <div class="card-header" style="padding:0.75rem 1.15rem; flex-wrap:wrap; gap:0.5rem;">
-        <div>
-          <div class="card-title" style="font-size:0.98rem;">🧭 CyberVPS 3.0 Fleet Breakdown <span class="badge badge-cyan" style="font-size:0.68rem;">Windows + Linux Command Center</span></div>
-        </div>
-        <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="window.CyberDeviceWorkspace && window.CyberDeviceWorkspace.open()">Open Device Workspace</button>
-          <button type="button" class="btn btn-secondary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="navigate('installer')">Installer Center</button>
-          <button type="button" class="btn btn-secondary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="navigate('jobs')">Jobs Center</button>
-        </div>
-      </div>
-      <div class="card-body" id="c3-ov-metrics" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:0.65rem; padding:0.85rem 1.15rem;"></div>
-    `;
-    ov.insertBefore(strip, ov.firstChild);
-    setInterval(refreshOverviewStrip, 3500);
-    setTimeout(refreshOverviewStrip, 400);
+    refreshOverview3();
+    setInterval(refreshOverview3, 3000);
+    setTimeout(refreshOverview3, 250);
   }
 
-  function refreshOverviewStrip() {
-    const box = document.getElementById('c3-ov-metrics');
-    if (!box) return;
+  async function refreshOverview3() {
+    const gr = document.getElementById('v3-greeting');
+    if (gr) {
+      const hr = new Date().getHours();
+      gr.textContent = hr < 12 ? 'Good morning.' : (hr < 18 ? 'Good afternoon.' : 'Good evening.');
+    }
+
     const raw = (window.appState && window.appState.machines) || [];
     const norm = window.CyberCapabilities ? raw.map(window.CyberCapabilities.normalizeDevice).filter(Boolean) : [];
     const winCount = norm.filter(d => d.platform === 'windows').length;
     const linCount = norm.filter(d => d.platform === 'linux').length;
     const online = norm.filter(d => d.status === 'online').length;
+    const offline = Math.max(0, norm.length - online);
     const stale = norm.filter(d => d.status === 'online' && d.stale).length;
-    box.innerHTML = `
-      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">ONLINE / TOTAL</div><div style="font-size:1.15rem; font-weight:700; color:#4ade80;">${online} / ${norm.length}</div></div>
-      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">WINDOWS HOSTS</div><div style="font-size:1.15rem; font-weight:700; color:#38bdf8;">${winCount}</div></div>
-      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">LINUX HOSTS</div><div style="font-size:1.15rem; font-weight:700; color:#a78bfa;">${linCount}</div></div>
-      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">STALE HEARTBEATS</div><div style="font-size:1.15rem; font-weight:700; color:${stale ? '#fbbf24' : '#94a3b8'};">${stale}</div></div>
-    `;
+    const healthPct = norm.length > 0 ? Math.round((online / norm.length) * 100) : null;
+
+    const elOn = document.getElementById('v3-kpi-online');
+    const elOff = document.getElementById('v3-kpi-offline');
+    const elOs = document.getElementById('v3-kpi-os-split');
+    const elSt = document.getElementById('v3-kpi-stale');
+    const elHp = document.getElementById('v3-kpi-health');
+    const elHl = document.getElementById('v3-kpi-health-label');
+    if (elOn) elOn.textContent = String(online);
+    if (elOff) elOff.textContent = String(offline);
+    if (elOs) elOs.textContent = `Windows: ${winCount} · Linux: ${linCount}`;
+    if (elSt) elSt.textContent = `${stale} stale heartbeats`;
+    if (elHp) elHp.textContent = healthPct !== null ? `${healthPct}%` : '—';
+    if (elHl) elHl.textContent = healthPct === null ? 'No enrolled devices' : (healthPct >= 80 ? 'Healthy' : 'Degraded');
+
+    const fleetBox = document.getElementById('v3-ov-fleet-body');
+    if (fleetBox) {
+      if (!norm.length) {
+        fleetBox.innerHTML = `<div style="padding:1.25rem; text-align:center; color:var(--text-muted); font-size:0.84rem;">No enrolled hosts yet. <button class="btn btn-primary" style="margin-left:0.5rem; padding:0.28rem 0.65rem; font-size:0.76rem;" onclick="navigate('installer')">Open Installer Center</button></div>`;
+      } else {
+        fleetBox.innerHTML = norm.slice(0, 6).map(d => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:0.55rem 0.7rem; border:1px solid var(--border-subtle); border-radius:8px; margin-bottom:0.45rem; background:var(--bg-base); gap:0.5rem; flex-wrap:wrap;">
+            <div style="cursor:pointer;" onclick="window.CyberDeviceWorkspace && window.CyberDeviceWorkspace.open('${esc(d.id)}')">
+              <div style="font-weight:600; font-size:0.84rem;">${esc(d.hostname)} <span class="badge ${d.status === 'online' ? 'badge-success' : 'badge-subtle'}" style="font-size:0.65rem;">${esc(d.status)}</span></div>
+              <div style="font-size:0.72rem; color:var(--text-muted);">${esc(d.distribution)} · ${esc(d.arch)} · ${esc(d.install_scope)} · ${esc(d.freshness)}</div>
+            </div>
+            <div style="display:flex; gap:0.3rem; align-items:center;">
+              <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--accent-cyan);">CPU ${d.cpu_pct !== null ? esc(d.cpu_pct) + '%' : '—'}</span>
+              <button type="button" class="btn btn-primary" style="padding:0.22rem 0.55rem; font-size:0.71rem;" onclick="window.CyberDeviceWorkspace && window.CyberDeviceWorkspace.open('${esc(d.id)}')">Workspace</button>
+              <button type="button" class="btn btn-secondary" style="padding:0.22rem 0.5rem; font-size:0.71rem;" onclick="window.openTerminalForMachine && openTerminalForMachine('${esc(d.id)}')">SSH/Term</button>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    // Update Jobs & Sessions summary from live API if authorized
+    try {
+      const jobsRes = await req('/api/v1/jobs').catch(() => null);
+      if (jobsRes && Array.isArray(jobsRes.jobs)) {
+        const running = jobsRes.jobs.filter(j => j.status === 'running' || j.status === 'queued').length;
+        const sessEl = document.getElementById('v3-kpi-sessions');
+        const subEl = document.getElementById('v3-kpi-jobs-sub');
+        const miniEl = document.getElementById('v3-ov-jobs-mini');
+        if (sessEl) sessEl.textContent = String(running + online);
+        if (subEl) subEl.textContent = `${running} active · ${jobsRes.jobs.length} total jobs`;
+        if (miniEl) miniEl.innerHTML = `<div style="padding:0.5rem 0.65rem; border:1px solid var(--border-subtle); border-radius:6px; display:flex; justify-content:space-between; align-items:center;"><span>Background Jobs: <strong>${running} running</strong> / ${jobsRes.jobs.length} logged</span><button type="button" class="btn btn-secondary" style="padding:0.2rem 0.5rem; font-size:0.7rem;" onclick="navigate('jobs')">Jobs Center</button></div>`;
+      }
+    } catch (_) {}
   }
 
   window.Cyber3Ops = {
