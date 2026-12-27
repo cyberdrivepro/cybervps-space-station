@@ -252,9 +252,10 @@ while True:
     assert(diagRes.json.host_diagnostics, 'Live network diagnostics expected');
 
     // Persistent Jobs: expired check (410), idempotency dedup, real execution + attach
+    const jobEngine = process.platform === 'win32' ? 'cmd' : 'bash';
     const expJob = await httpReq(port, '/api/v1/jobs', 'POST', {
       machine_id: machineId,
-      engine: 'cmd',
+      engine: jobEngine,
       command: 'echo SHOULD_NOT_RUN',
       expires_at: new Date(Date.now() - 60000).toISOString()
     }, authHdr);
@@ -263,7 +264,7 @@ while True:
     const idemKey = 'idem_p12_' + Date.now();
     const job1 = await httpReq(port, '/api/v1/jobs', 'POST', {
       machine_id: machineId,
-      engine: 'cmd',
+      engine: jobEngine,
       command: 'echo CYBERVPS_JOB_OK_77',
       idempotency_key: idemKey,
       ttl_sec: 120
