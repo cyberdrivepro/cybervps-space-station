@@ -34,7 +34,8 @@ function build(options = {}) {
     'modules/connection-graph-view.js',
     'modules/cyber-control-view.js',
     'modules/maintenance-view.js',
-    'modules/windows-platform-views.js'
+    'modules/windows-platform-views.js',
+    'modules/connectivity-resilience-views.js'
   ];
 
   let bundledJs = '';

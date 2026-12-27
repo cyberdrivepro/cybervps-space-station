@@ -12,7 +12,8 @@
 
 param(
     [string]$Version = "1.0.0",
-    [string]$OutputDir = (Join-Path $PSScriptRoot "..\..\dist\windows")
+    [string]$OutputDir = (Join-Path $PSScriptRoot "..\..\dist\windows"),
+    [switch]$RequireSigned
 )
 
 $ErrorActionPreference = 'Stop'
@@ -112,6 +113,18 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $msiFile)) {
     exit 1
 }
 Write-Host "  [+] Built: $msiFile ($([math]::Round((Get-Item $msiFile).Length / 1KB, 1)) KB)"
+
+# 6b. Run Phase 14 Authenticode Signing & Gate Verification
+$signScript = Join-Path $PSScriptRoot "sign-release.ps1"
+if (Test-Path $signScript) {
+    $signArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $signScript, "-DistDir", $OutputDir)
+    if ($RequireSigned) { $signArgs += "-RequireSigned" }
+    & powershell @signArgs
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Release signing/verification gate failed."
+        exit $LASTEXITCODE
+    }
+}
 
 # 7. Compute SHA-256 Checksums
 Write-Host "`n[*] Computing SHA-256 Checksums..."

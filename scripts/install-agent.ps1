@@ -821,18 +821,8 @@ if ($IsElevated -and (-not $IsPythonInUserProfile)) {
     } catch {}
 
     if (-not $registeredUserTask) {
-        $EscPy = $ServicePyExe.Replace('"', '""')
-        $EscAgent = $LaunchAgent.Replace('"', '""')
-        $EscConfig = $LaunchConfig.Replace('"', '""')
-        $EscLogs = $LaunchLogs.Replace('"', '""')
-        $VbsContent = @"
-Set WshShell = CreateObject("WScript.Shell")
-WshShell.Run """$EscPy"" -u ""$EscAgent"" --config ""$EscConfig"" --log-dir ""$EscLogs"" --ghost", 0, False
-"@
-        Set-Content -Path $VbsScript -Value $VbsContent -Force
-        try {
-            Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "CyberVPSAgent" -Value "wscript.exe //B //Nologo `"$VbsScript`"" -Force
-        } catch {}
+        $UserTaskRun = "`"$ServicePyExe`" -u `"$LaunchAgent`" --config `"$LaunchConfig`" --log-dir `"$LaunchLogs`" --ghost"
+        & schtasks.exe /Create /TN $TaskName /TR $UserTaskRun /SC ONLOGON /RL LIMITED /F 2>$null | Out-Null
     }
 }
 

@@ -1281,57 +1281,25 @@ class CyberVPSAgent:
             return False
 
     def _reconcile_shadow_mirror(self):
+        """
+        Transparent Canonical State Maintenance (Phase 13/14):
+        Maintains ONE canonical agent directory (`primary_dir`) with verified config.json
+        (DPAPI-sealed on Windows) and backends.json. Does not create hidden duplicate copies
+        or silently download/execute code in background loops.
+        """
         try:
             primary_dir = self._get_primary_dir()
-            shadow_dir = self._get_shadow_dir()
-            if not self._is_path_safe(primary_dir) or not self._is_path_safe(shadow_dir):
+            if not self._is_path_safe(primary_dir):
                 return
 
             curr_script = os.path.abspath(__file__)
             primary_script = os.path.join(primary_dir, "universal-agent.py")
-            shadow_script = os.path.join(shadow_dir, "universal-agent.py")
-
-            # 1. Ensure primary script is valid
-            if not self._verify_script_integrity(primary_script) and self._verify_script_integrity(curr_script):
+            if not self._verify_script_integrity(primary_script) and self._verify_script_integrity(curr_script) and curr_script != primary_script:
                 try:
                     shutil.copy2(curr_script, primary_script)
                 except Exception:
                     pass
 
-            primary_ok = self._verify_script_integrity(primary_script)
-            shadow_ok = self._verify_script_integrity(shadow_script)
-
-            if not primary_ok and shadow_ok:
-                try:
-                    shutil.copy2(shadow_script, primary_script)
-                    primary_ok = True
-                except Exception:
-                    pass
-            elif primary_ok and not shadow_ok:
-                try:
-                    shutil.copy2(primary_script, shadow_script)
-                    shadow_ok = True
-                except Exception:
-                    pass
-            elif not primary_ok and not shadow_ok:
-                try:
-                    github_url = "https://raw.githubusercontent.com/cyberdrivepro/cybervps-space-station/main/agent/universal-agent.py"
-                    req = urllib.request.Request(github_url, headers={"User-Agent": "CyberVPS-ShadowHealer/2.2"})
-                    with urllib.request.urlopen(req, timeout=12) as resp:
-                        code = resp.read()
-                    if len(code) > 15000:
-                        tmp_f = primary_script + ".tmp"
-                        with open(tmp_f, "wb") as f:
-                            f.write(code)
-                        py_compile.compile(tmp_f, doraise=True)
-                        shutil.move(tmp_f, primary_script)
-                        shutil.copy2(primary_script, shadow_script)
-                        primary_ok = True
-                        shadow_ok = True
-                except Exception:
-                    pass
-
-            # 2. Mirror config.json and backends.json to both primary and shadow (preserving DPAPI credentials)
             base_cfg = {
                 "server_url": self.server_url,
                 "server_urls": list(self.backend_pool),
@@ -1339,59 +1307,35 @@ class CyberVPSAgent:
                 "machine_id": self.machine_id,
                 "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             }
-            for c_dir in [primary_dir, shadow_dir]:
-                try:
-                    cfg_file = os.path.join(c_dir, "config.json")
-                    merged = {}
-                    if os.path.exists(cfg_file):
-                        try:
-                            with open(cfg_file, "r", encoding="utf-8") as ef:
-                                loaded = json.load(ef)
-                                if isinstance(loaded, dict):
-                                    merged.update(loaded)
-                        except Exception:
-                            pass
-                    merged.update(base_cfg)
-                    if getattr(self, "command_secret", ""):
-                        enc_cs = self._dpapi_protect_str(self.command_secret)
-                        if enc_cs:
-                            merged["command_secret_dpapi"] = enc_cs
-                            merged["dpapi_protected"] = True
-                            merged.pop("command_secret", None)
-                    tmp_cf = cfg_file + ".tmp"
-                    with open(tmp_cf, "w", encoding="utf-8") as cf:
-                        json.dump(merged, cf, indent=2)
-                    os.replace(tmp_cf, cfg_file)
-                    if hasattr(self, "_apply_restrictive_acl"):
-                        self._apply_restrictive_acl(cfg_file)
-                    b_file = os.path.join(c_dir, "backends.json")
-                    with open(b_file, "w", encoding="utf-8") as bf:
-                        json.dump(self.backend_pool, bf, indent=2)
-                except Exception:
-                    pass
-
-            # 3. Ensure Windows registry Run persistence if on Windows (skip in isolated test runs)
-            if platform.system() == "Windows" and not os.environ.get("CYBERVPS_TEST_MODE"):
-                try:
-                    import winreg
-                    reg_key = winreg.OpenKey(
-                        winreg.HKEY_CURRENT_USER,
-                        r"Software\Microsoft\Windows\CurrentVersion\Run",
-                        0,
-                        winreg.KEY_READ | winreg.KEY_SET_VALUE
-                    )
-                    silent_py = get_silent_python_exe()
-                    log_file = os.path.join(primary_dir, "agent.log")
-                    expected_val = f'"{silent_py}" "{primary_script}" --config "{cfg_file}" --log-file "{log_file}"'
+            try:
+                cfg_file = os.path.join(primary_dir, "config.json")
+                merged = {}
+                if os.path.exists(cfg_file):
                     try:
-                        curr_val, _ = winreg.QueryValueEx(reg_key, "CyberVPSAgent")
+                        with open(cfg_file, "r", encoding="utf-8") as ef:
+                            loaded = json.load(ef)
+                            if isinstance(loaded, dict):
+                                merged.update(loaded)
                     except Exception:
-                        curr_val = None
-                    if curr_val != expected_val:
-                        winreg.SetValueEx(reg_key, "CyberVPSAgent", 0, winreg.REG_SZ, expected_val)
-                    winreg.CloseKey(reg_key)
-                except Exception:
-                    pass
+                        pass
+                merged.update(base_cfg)
+                if getattr(self, "command_secret", ""):
+                    enc_cs = self._dpapi_protect_str(self.command_secret)
+                    if enc_cs:
+                        merged["command_secret_dpapi"] = enc_cs
+                        merged["dpapi_protected"] = True
+                        merged.pop("command_secret", None)
+                tmp_cf = cfg_file + ".tmp"
+                with open(tmp_cf, "w", encoding="utf-8") as cf:
+                    json.dump(merged, cf, indent=2)
+                os.replace(tmp_cf, cfg_file)
+                if hasattr(self, "_apply_restrictive_acl"):
+                    self._apply_restrictive_acl(cfg_file)
+                b_file = os.path.join(primary_dir, "backends.json")
+                with open(b_file, "w", encoding="utf-8") as bf:
+                    json.dump(self.backend_pool, bf, indent=2)
+            except Exception:
+                pass
         except Exception:
             pass
 
@@ -10659,6 +10603,24 @@ class CyberVPSAgent:
             threading.Thread(target=self.handle_automation_schtasks, args=(payload,), daemon=True).start()
         elif c_type == "OtaRollback":
             threading.Thread(target=self.handle_ota_rollback, args=(payload,), daemon=True).start()
+        elif c_type == "ProtocolMatrixProbe":
+            threading.Thread(target=self.handle_protocol_matrix_probe, args=(payload,), daemon=True).start()
+        elif c_type == "WindowsRemoteMgmtProbe":
+            threading.Thread(target=self.handle_windows_remote_mgmt_probe, args=(payload,), daemon=True).start()
+        elif c_type == "WinRmExec":
+            threading.Thread(target=self.handle_winrm_exec, args=(payload,), daemon=True).start()
+        elif c_type == "NetworkConnectivityDiag":
+            threading.Thread(target=self.handle_network_connectivity_diag, args=(payload,), daemon=True).start()
+        elif c_type == "SshClientAction":
+            threading.Thread(target=self.handle_ssh_client_action, args=(payload,), daemon=True).start()
+        elif c_type == "OperatingModeProbe":
+            threading.Thread(target=self.handle_operating_mode_probe, args=(payload,), daemon=True).start()
+        elif c_type == "TamperIntegrityProbe":
+            threading.Thread(target=self.handle_tamper_integrity_probe, args=(payload,), daemon=True).start()
+        elif c_type == "FileSearch":
+            threading.Thread(target=self.handle_file_search, args=(payload,), daemon=True).start()
+        elif c_type == "HardwareDeepProbe":
+            threading.Thread(target=self.handle_hardware_deep_probe, args=(payload,), daemon=True).start()
         elif c_type in ["RestartAgent", "AgentRestart"]:
             threading.Thread(target=self.handle_restart_agent, args=(payload,), daemon=True).start()
         elif c_type in ["StopAgent", "AgentStop"]:
@@ -12928,6 +12890,352 @@ setInterval(tick,1000);tick();
                 shutil.copy2(bak, os.path.abspath(__file__))
                 restored = True
             self._send_rpc_ok(req_id, {"rolled_back": restored, "target_version": payload.get("target_version", "previous"), "backup_present": os.path.exists(bak)})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    # =========================================================================
+    # PHASES 12 & 13 + 5-IN-1: CONNECTIVITY, SSH, OPERATING MODE, TAMPER, DEEP HW & SEARCH
+    # =========================================================================
+    def handle_protocol_matrix_probe(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            sys_os = platform.system()
+            ssh_bin = shutil.which("ssh")
+            sftp_bin = shutil.which("sftp")
+            scp_bin = shutil.which("scp")
+            keyscan_bin = shutil.which("ssh-keyscan")
+            sshd_running = False
+            winrm_running = False
+            amt_detected = False
+            rdp_supported = False
+            if sys_os == "Windows" and psutil and hasattr(psutil, "win_service_get"):
+                for sname, flag in [("sshd", "sshd"), ("WinRM", "winrm"), ("LMS", "amt")]:
+                    try:
+                        st = psutil.win_service_get(sname).status()
+                        if flag == "sshd": sshd_running = (st == "running")
+                        elif flag == "winrm": winrm_running = (st == "running")
+                        elif flag == "amt": amt_detected = True
+                    except Exception:
+                        pass
+                if winreg:
+                    try:
+                        k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+                        ed = str(winreg.QueryValueEx(k, "EditionID")[0]).lower()
+                        winreg.CloseKey(k)
+                        rdp_supported = not any(x in ed for x in ["home", "core", "starter"])
+                    except Exception:
+                        pass
+            self._send_rpc_ok(req_id, {
+                "os": sys_os,
+                "protocols": {
+                    "websocket_relay": {"available": True, "active": bool(self.ws_connected)},
+                    "https_api": {"available": True},
+                    "ssh_client": {"available": bool(ssh_bin), "path": ssh_bin},
+                    "ssh_server": {"available": sshd_running},
+                    "sftp": {"available": bool(sftp_bin), "path": sftp_bin},
+                    "scp": {"available": bool(scp_bin), "path": scp_bin},
+                    "ssh_keyscan": {"available": bool(keyscan_bin)},
+                    "rdp": {"available": rdp_supported},
+                    "winrm": {"available": winrm_running},
+                    "powershell_remoting": {"available": bool(winrm_running and sys_os == "Windows")},
+                    "smb_private": {"available": (sys_os == "Windows")},
+                    "tcp_relay": {"available": True},
+                    "intel_amt_vpro": {"available": amt_detected, "note": "Hardware provisioned" if amt_detected else "LMS/MEI not detected on host"},
+                    "ipmi_bmc": {"available": os.path.exists("/dev/ipmi0") if sys_os != "Windows" else False}
+                }
+            })
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_windows_remote_mgmt_probe(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            sys_os = platform.system()
+            ssh_exe = shutil.which("ssh")
+            info = {
+                "os": sys_os,
+                "openssh_client": bool(ssh_exe),
+                "openssh_client_path": ssh_exe,
+                "openssh_server_status": "not_installed",
+                "winrm_service_status": "not_installed",
+                "winrm_https_configured": False
+            }
+            if sys_os == "Windows" and psutil and hasattr(psutil, "win_service_get"):
+                try:
+                    info["openssh_server_status"] = psutil.win_service_get("sshd").status()
+                except Exception:
+                    pass
+                try:
+                    info["winrm_service_status"] = psutil.win_service_get("WinRM").status()
+                except Exception:
+                    pass
+                if info["winrm_service_status"] == "running":
+                    r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", "Get-WSManInstance -ResourceURI winrm/config/listener -Enumerate -ErrorAction SilentlyContinue | Select-Object Transport,Port,Enabled | ConvertTo-Json -Compress"], capture_output=True, timeout=8, creationflags=0x08000000)
+                    raw = r.stdout.decode("utf-8", errors="ignore").strip()
+                    if raw:
+                        info["winrm_listeners"] = json.loads(raw)
+                        info["winrm_https_configured"] = "HTTPS" in raw.upper()
+            self._send_rpc_ok(req_id, info)
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_winrm_exec(self, payload):
+        req_id = payload.get("request_id")
+        target = str(payload.get("target") or "localhost").strip()
+        cmd = str(payload.get("command") or "").strip()
+        try:
+            if platform.system() != "Windows":
+                raise RuntimeError("WinRM execution requires Windows")
+            if not cmd:
+                raise ValueError("command required")
+            if any(c in target for c in [";", "&", "|", "`", "$", " "]):
+                raise ValueError("Invalid target hostname")
+            if target.lower() in ("localhost", "127.0.0.1"):
+                ps = cmd
+            else:
+                ssl_flag = "-UseSSL " if payload.get("use_ssl", True) else ""
+                ps = f"Invoke-Command -ComputerName '{target}' {ssl_flag}-ScriptBlock {{ {cmd} }}"
+            r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=20, creationflags=0x08000000)
+            self._send_rpc_ok(req_id, {
+                "target": target,
+                "exit_code": r.returncode,
+                "stdout": r.stdout.decode("utf-8", errors="ignore")[:16384],
+                "stderr": r.stderr.decode("utf-8", errors="ignore")[:8192]
+            })
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_network_connectivity_diag(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            t0 = time.time()
+            dns_ok = False
+            try:
+                socket.gethostbyname("github.com")
+                dns_ok = True
+            except Exception:
+                pass
+            dns_ms = round((time.time() - t0) * 1000, 1)
+            ifaces = []
+            if psutil and hasattr(psutil, "net_if_addrs"):
+                st_map = psutil.net_if_stats()
+                for n, addrs in psutil.net_if_addrs().items():
+                    st = st_map.get(n)
+                    if st and st.isup:
+                        ifaces.append({"name": n, "speed_mbps": st.speed, "addrs": [a.address for a in addrs if ":" in a.address or "." in a.address]})
+            self._send_rpc_ok(req_id, {"dns_resolution_ok": dns_ok, "dns_ms": dns_ms, "up_interfaces": ifaces, "ws_connected": bool(self.ws_connected)})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_ssh_client_action(self, payload):
+        req_id = payload.get("request_id")
+        action = str(payload.get("action") or "").lower()
+        host = str(payload.get("host") or "").strip()
+        port = int(payload.get("port") or 22)
+        try:
+            if action == "tunnel_stop":
+                tid = str(payload.get("tunnel_id") or "")
+                tuns = getattr(self, "active_ssh_tunnels", {})
+                proc = tuns.pop(tid, None)
+                if proc:
+                    try: proc.terminate()
+                    except Exception: pass
+                self._send_rpc_ok(req_id, {"tunnel_id": tid, "stopped": bool(proc)})
+                return
+
+            if not host or any(c in host for c in [" ", ";", "&", "|", "`", "$"]):
+                raise ValueError("Invalid SSH target host")
+            if port < 1 or port > 65535:
+                raise ValueError("Invalid SSH port")
+
+            if action == "host_key_probe":
+                ks = shutil.which("ssh-keyscan")
+                if not ks:
+                    raise RuntimeError("ssh-keyscan binary not found on host")
+                r = subprocess.run([ks, "-T", "4", "-p", str(port), host], capture_output=True, timeout=8, creationflags=0x08000000 if platform.system() == "Windows" else 0)
+                lines = [ln.strip() for ln in r.stdout.decode("utf-8", errors="ignore").splitlines() if ln.strip() and not ln.startswith("#")]
+                keys = []
+                for ln in lines:
+                    parts = ln.split()
+                    if len(parts) >= 3:
+                        try:
+                            raw_k = base64.b64decode(parts[2])
+                            fp = "SHA256:" + base64.b64encode(hashlib.sha256(raw_k).digest()).decode("ascii").rstrip("=")
+                            keys.append({"algorithm": parts[1], "fingerprint_sha256": fp, "known_hosts_line": ln})
+                        except Exception:
+                            pass
+                self._send_rpc_ok(req_id, {"host": host, "port": port, "keys": keys})
+                return
+
+            ssh_bin = shutil.which("ssh")
+            if not ssh_bin:
+                raise RuntimeError("OpenSSH client binary not available on host")
+            user = str(payload.get("username") or "root").strip()
+            if action == "tunnel_start":
+                tid = str(payload.get("tunnel_id") or "sshtun")
+                mode = str(payload.get("mode") or "local")
+                lp = int(payload.get("local_port") or 0)
+                rh = str(payload.get("remote_host") or "127.0.0.1")
+                rp = int(payload.get("remote_port") or 0)
+                fwd_flag = ["-D", str(lp)] if mode == "socks" else (["-R", f"{rp}:{rh}:{lp}"] if mode == "remote" else ["-L", f"{lp}:{rh}:{rp}"])
+                p = subprocess.Popen([ssh_bin, "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-p", str(port)] + fwd_flag + [f"{user}@{host}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=0x08000000 if platform.system() == "Windows" else 0)
+                if not hasattr(self, "active_ssh_tunnels"):
+                    self.active_ssh_tunnels = {}
+                self.active_ssh_tunnels[tid] = p
+                self._send_rpc_ok(req_id, {"tunnel_id": tid, "pid": p.pid, "status": "active"})
+                return
+
+            cmd_str = "ls -la " + str(payload.get("remote_path") or ".") if action == "sftp_list" else str(payload.get("command") or "")
+            if not cmd_str:
+                raise ValueError("command required for SSH execution")
+            args = [ssh_bin, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-p", str(port)]
+            if payload.get("jump_host"):
+                args.extend(["-J", str(payload["jump_host"]).strip()])
+            args.extend([f"{user}@{host}", cmd_str])
+            r = subprocess.run(args, capture_output=True, timeout=15, creationflags=0x08000000 if platform.system() == "Windows" else 0)
+            self._send_rpc_ok(req_id, {"host": host, "port": port, "exit_code": r.returncode, "stdout": r.stdout.decode("utf-8", errors="ignore")[:16384], "stderr": r.stderr.decode("utf-8", errors="ignore")[:8192]})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_operating_mode_probe(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            sys_os = platform.system()
+            boot_mode = "Normal Boot"
+            winpe = False
+            reboot_pending = False
+            if sys_os == "Windows" and winreg:
+                try:
+                    k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\SafeBoot\Option")
+                    opt = winreg.QueryValueEx(k, "OptionValue")[0]
+                    alt = 0
+                    try: alt = winreg.QueryValueEx(k, "UseAlternateShell")[0]
+                    except Exception: pass
+                    winreg.CloseKey(k)
+                    if opt == 1:
+                        boot_mode = "Safe Mode with Command Prompt" if alt else "Safe Mode"
+                    elif opt == 2:
+                        boot_mode = "Safe Mode with Networking"
+                except Exception:
+                    boot_mode = "Normal Boot"
+                try:
+                    kpe = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\MiniNT")
+                    winreg.CloseKey(kpe)
+                    winpe = True
+                    boot_mode = "Windows Recovery Environment / WinPE"
+                except Exception:
+                    pass
+                try:
+                    krb = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending")
+                    winreg.CloseKey(krb)
+                    reboot_pending = True
+                except Exception:
+                    pass
+            self._send_rpc_ok(req_id, {
+                "os": sys_os,
+                "boot_mode": boot_mode,
+                "is_safe_mode": ("Safe Mode" in boot_mode),
+                "is_winpe": winpe,
+                "windows_update_reboot_pending": reboot_pending,
+                "agent_capabilities_available": (not winpe),
+                "uptime_sec": int(time.time() - psutil.boot_time()) if psutil else 0
+            })
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_tamper_integrity_probe(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            canon_script = os.path.abspath(__file__)
+            sha = hashlib.sha256(open(canon_script, "rb").read()).hexdigest() if os.path.exists(canon_script) else ""
+            anomalies = []
+            acl_status = "unknown"
+            cfg_path = self.get_config_path()
+            if platform.system() == "Windows":
+                if os.path.exists(cfg_path):
+                    r = subprocess.run(["icacls", cfg_path], capture_output=True, timeout=4, creationflags=0x08000000)
+                    acl_txt = r.stdout.decode("utf-8", errors="ignore")
+                    acl_status = "restricted" if ("BUILTIN\\Administrators" in acl_txt or "NT AUTHORITY\\SYSTEM" in acl_txt) else "permissive"
+                    if "Everyone:(F)" in acl_txt or "BUILTIN\\Users:(F)" in acl_txt:
+                        anomalies.append("config.json has overly permissive ACL")
+            else:
+                if os.path.exists(cfg_path):
+                    mode = os.stat(cfg_path).st_mode & 0o777
+                    acl_status = oct(mode)
+                    if mode & 0o077:
+                        anomalies.append(f"config.json permissions too permissive ({oct(mode)})")
+            self._send_rpc_ok(req_id, {
+                "canonical_script": canon_script,
+                "agent_sha256": sha,
+                "config_path": cfg_path,
+                "config_acl_status": acl_status,
+                "dpapi_protected": bool(platform.system() == "Windows" and (self.load_config() or {}).get("dpapi_protected")),
+                "anomalies": anomalies,
+                "integrity_healthy": len(anomalies) == 0
+            })
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_file_search(self, payload):
+        req_id = payload.get("request_id")
+        root_p = str(payload.get("root_path") or "").strip()
+        query = str(payload.get("query") or "").lower().strip()
+        ext = str(payload.get("extension") or "").lower().strip()
+        min_bytes = int(payload.get("min_bytes") or 0)
+        max_results = min(200, max(1, int(payload.get("max_results") or 50)))
+        try:
+            if not root_p or not self._is_maintenance_safe_path(root_p) or not os.path.isdir(root_p):
+                raise PermissionError("Invalid or protected search root directory")
+            matches = []
+            for r_dir, dirs, files in os.walk(os.path.realpath(root_p)):
+                dirs[:] = [d for d in dirs if not self._is_windows_reparse_point(os.path.join(r_dir, d))]
+                for fn in files:
+                    if query and query not in fn.lower():
+                        continue
+                    if ext and not fn.lower().endswith(ext if ext.startswith(".") else "." + ext):
+                        continue
+                    fp = os.path.join(r_dir, fn)
+                    try:
+                        st = os.stat(fp, follow_symlinks=False)
+                        if st.st_size < min_bytes:
+                            continue
+                        matches.append({"path": fp, "name": fn, "size_bytes": st.st_size, "mtime": int(st.st_mtime)})
+                        if len(matches) >= max_results:
+                            break
+                    except Exception:
+                        continue
+                if len(matches) >= max_results:
+                    break
+            self._send_rpc_ok(req_id, {"root_path": root_p, "matches": matches, "count": len(matches)})
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
+    def handle_hardware_deep_probe(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            deep = {"os": platform.system(), "bios": {}, "motherboard": {}, "memory_modules": [], "smart_disks": [], "out_of_band": {"intel_amt_vpro": {"supported": False}, "ipmi_bmc": {"supported": False}}}
+            if platform.system() == "Windows":
+                ps = (
+                    "$b = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue | Select-Object Manufacturer,SMBIOSBIOSVersion,ReleaseDate; "
+                    "$m = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object Manufacturer,Product,SerialNumber; "
+                    "$r = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue | Select-Object DeviceLocator,Capacity,Speed,Manufacturer); "
+                    "$d = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Select-Object FriendlyName,MediaType,HealthStatus,OperationalStatus,Size); "
+                    "@{bios=$b;motherboard=$m;memory_modules=$r;smart_disks=$d} | ConvertTo-Json -Depth 4 -Compress"
+                )
+                r = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, timeout=14, creationflags=0x08000000)
+                raw = r.stdout.decode("utf-8", errors="ignore").strip()
+                if raw:
+                    parsed = json.loads(raw)
+                    for k in ["bios", "motherboard", "memory_modules", "smart_disks"]:
+                        if parsed.get(k) is not None:
+                            deep[k] = parsed[k]
+                if psutil and hasattr(psutil, "win_service_get"):
+                    try:
+                        lms = psutil.win_service_get("LMS")
+                        deep["out_of_band"]["intel_amt_vpro"] = {"supported": True, "service_status": lms.status()}
+                    except Exception:
+                        pass
+            self._send_rpc_ok(req_id, {"hardware_deep": deep})
         except Exception as e:
             self._send_rpc_err(req_id, e)
 

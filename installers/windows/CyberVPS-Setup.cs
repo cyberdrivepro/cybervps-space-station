@@ -9,6 +9,14 @@ using System.ComponentModel;
 using System.Collections.Generic;
 using System.Reflection;
 
+[assembly: AssemblyTitle("CyberVPS Host Agent Setup")]
+[assembly: AssemblyDescription("CyberVPS Space Station Authorized Remote Management & Host Agent Setup")]
+[assembly: AssemblyCompany("CyberVPS Space Station Team")]
+[assembly: AssemblyProduct("CyberVPS Space Station")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 CyberVPS Space Station Team")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
+
 namespace CyberVPS.Installer
 {
     class Program
@@ -271,10 +279,9 @@ namespace CyberVPS.Installer
                 }
                 ApplyRestrictiveAcl(configFile);
 
-                // Setup Shadow Redundancy Mirror for Self-Healing
+                // Canonical single-directory registration (Phase 13/14: zero hidden binary replication)
                 if (string.IsNullOrEmpty(customInstallDir))
                 {
-                    SetupShadowMirror(agentScript, isAdminMode);
                     // Setup PATH environment variable
                     RegisterPath(binDir, isAdminMode);
                 }

@@ -181,7 +181,7 @@ function createWindowsInfraHandler(deps) {
         }
       }
 
-      if (pathname.startsWith('/api/v1/hardware/') && method === 'GET') {
+      if (pathname.startsWith('/api/v1/hardware/') && !pathname.endsWith('/deep') && method === 'GET') {
         const mId = decodeURIComponent(pathname.slice('/api/v1/hardware/'.length).split('/')[0]);
         const m = requireMachine(mId);
         const hw = await sendAgentRequest(m.id, 'HardwareInventory', {}, 15000);

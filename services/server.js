@@ -66,6 +66,9 @@ const { WindowsPlatformCore } = require('./core/windows-platform-core');
 const { createWindowsOpsHandler } = require('./core/windows-ops-routes');
 const { createWindowsInfraHandler } = require('./core/windows-infra-routes');
 const { createWindowsLifecycleHandler } = require('./core/windows-lifecycle-routes');
+const { createConnectivityHandler } = require('./core/connectivity-engine');
+const { createResilienceHandler } = require('./core/resilience-engine');
+const { create5in1Handler } = require('./core/platform-5in1-routes');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const correlationStore = new AsyncLocalStorage();
@@ -283,6 +286,30 @@ const handleWindowsLifecycleHttp = createWindowsLifecycleHandler({
   savePersistentState: () => flushPersistentState(),
   windowsPlatformCore,
   dataDir: process.env.DATA_DIR || path.join(__dirname, '../data')
+});
+const _platformGetSecret = () => process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY || (tunnelManager && tunnelManager.pairingKey) || '';
+const handleConnectivityHttp = createConnectivityHandler({
+  db,
+  findMachine: (id) => findMachine(id),
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  logAudit: (...args) => logAudit(...args),
+  savePersistentState: () => flushPersistentState(),
+  getSecret: _platformGetSecret
+});
+const handleResilienceHttp = createResilienceHandler({
+  db,
+  findMachine: (id) => findMachine(id),
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  logAudit: (...args) => logAudit(...args),
+  savePersistentState: () => flushPersistentState(),
+  getSecret: _platformGetSecret
+});
+const handle5in1Http = create5in1Handler({
+  db,
+  findMachine: (id) => findMachine(id),
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  logAudit: (...args) => logAudit(...args),
+  savePersistentState: () => flushPersistentState()
 });
 const handleMaintenanceHttp = createMaintenanceHandler({
   maintenance: maintenanceManager,
@@ -747,6 +774,37 @@ function loadPersistentState() {
       if (Array.isArray(data.platformAlerts)) {
         db.platformAlerts = data.platformAlerts.slice(0, 250);
       }
+      if (Array.isArray(data.sshProfiles)) {
+        for (const sp of data.sshProfiles) {
+          if (sp && sp.id) db.sshProfiles.set(sp.id, sp);
+        }
+      }
+      if (Array.isArray(data.sshKnownHosts)) {
+        for (const kh of data.sshKnownHosts) {
+          if (kh && kh.id) db.sshKnownHosts.set(kh.id, kh);
+        }
+      }
+      if (Array.isArray(data.persistentJobs)) {
+        for (const pj of data.persistentJobs) {
+          if (pj && pj.id) db.persistentJobs.set(pj.id, pj);
+        }
+      }
+      if (Array.isArray(data.connectionRoutes)) {
+        for (const [mid, routeRec] of data.connectionRoutes) {
+          if (mid && routeRec) db.connectionRoutes.set(mid, routeRec);
+        }
+      }
+      if (Array.isArray(data.tamperEvents)) {
+        db.tamperEvents = data.tamperEvents.slice(0, 500);
+      }
+      if (Array.isArray(data.copilotReports)) {
+        db.copilotReports = data.copilotReports.slice(0, 100);
+      }
+      if (Array.isArray(data.desktopPermissions)) {
+        for (const dp of data.desktopPermissions) {
+          if (dp && dp.machine_id) db.desktopPermissions.set(dp.machine_id, dp);
+        }
+      }
       loadBackendInventoryState();
       console.log(`[*] Loaded persistent state: ${db.machines.size} machines, ${db.bridgeMappings.size} bridges, ${db.tunnels.size} tunnels, ${db.backends.size} backends, ${db.customBackends.size} custom backends, ${db.recoveryProfiles.size} recovery profiles`);
     } else {
@@ -796,6 +854,13 @@ function executeAtomicSave() {
       registrySnapshots: Array.from(db.registrySnapshots ? db.registrySnapshots.values() : []).filter(s => s && !isTestMachine(s.machine_id)),
       alertRules: Array.from(db.alertRules ? db.alertRules.values() : []),
       platformAlerts: (db.platformAlerts || []).slice(0, 250),
+      sshProfiles: Array.from(db.sshProfiles ? db.sshProfiles.values() : []),
+      sshKnownHosts: Array.from(db.sshKnownHosts ? db.sshKnownHosts.values() : []),
+      persistentJobs: Array.from(db.persistentJobs ? db.persistentJobs.values() : []).slice(0, 300),
+      connectionRoutes: Array.from(db.connectionRoutes ? db.connectionRoutes.entries() : []).filter(([mid]) => !isTestMachine(mid)),
+      tamperEvents: (db.tamperEvents || []).slice(0, 300),
+      copilotReports: (db.copilotReports || []).slice(0, 100),
+      desktopPermissions: Array.from(db.desktopPermissions ? db.desktopPermissions.values() : []).filter(dp => dp && !isTestMachine(dp.machine_id)),
       saved_at: new Date().toISOString()
     };
 
@@ -1702,6 +1767,10 @@ function isViewerDeniedRequest(req) {
     '/api/v1/firewall/',
     '/api/v1/automation/',
     '/api/v1/agents/',
+    '/api/v1/ssh/',
+    '/api/v1/winrm/',
+    '/api/v1/resilience/',
+    '/api/v1/jobs',
     '/api/v1/auth/enrollment-tokens'
   ];
   return !isReadMethod || blockedPrefixes.some(prefix => reqPath.startsWith(prefix));
@@ -2180,6 +2249,18 @@ server.on('request', async (req, res) => {
   }
 
   if (await handleWindowsLifecycleHttp(req, res, pathname, parsedUrl)) {
+    return;
+  }
+
+  if (await handleConnectivityHttp(req, res, pathname, parsedUrl)) {
+    return;
+  }
+
+  if (await handleResilienceHttp(req, res, pathname, parsedUrl)) {
+    return;
+  }
+
+  if (await handle5in1Http(req, res, pathname, parsedUrl)) {
     return;
   }
 

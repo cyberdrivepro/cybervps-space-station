@@ -2218,6 +2218,14 @@ async function runTests() {
   assert(p70Out.includes('PHASE 11 REAL WINDOWS E2E, SECURITY, RELIABILITY & PERF SUITE PASSED'), 'Phase 11 suite must pass');
   console.log('  ✅ Phase 11 real full-stack E2E, DPAPI/HMAC/persistent replay, restart recovery & 1,000-device scale verified.');
 
+  // -------------------------------------------------------------------------
+  // [TEST 71] Phases 12-14 & 5-in-1: Connectivity, SSH, Resilience, Defender Hygiene & Copilot
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 71] Running Phases 12-14 & 5-in-1 real full-stack E2E verification...');
+  const p71Out = execSync('node tests/test-phase12-14-connectivity-resilience.js', { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert(p71Out.includes('PHASES 12-14 & 5-IN-1 REAL WINDOWS E2E SUITE PASSED'), 'Phases 12-14 suite must pass');
+  console.log('  ✅ Phases 12-14 Universal Connectivity, SSH, Resilience, Defender Hygiene & 5-in-1 Differentiators verified.');
+
   // Clean up
   winBridge.stop();
   agentWs.close();
