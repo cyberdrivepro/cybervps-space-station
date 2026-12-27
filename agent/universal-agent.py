@@ -11502,7 +11502,10 @@ class CyberVPSAgent:
         if not raw_path or not isinstance(raw_path, str) or "\x00" in raw_path or ".." in raw_path:
             return False
         stripped = raw_path.strip()
-        if stripped.startswith("\\\\") or stripped.startswith("//"):
+        if not stripped or stripped.startswith("\\\\") or stripped.startswith("//"):
+            return False
+        raw_upper = stripped.replace("/", "\\").rstrip("\\").upper()
+        if not raw_upper or raw_upper in {"", "/", "\\"} or (len(raw_upper) == 2 and raw_upper[1] == ":"):
             return False
         if self._is_windows_reparse_point(stripped):
             return False
@@ -11518,11 +11521,12 @@ class CyberVPSAgent:
             "C:\\SYSTEM VOLUME INFORMATION",
             "/BIN", "/SBIN", "/USR", "/ETC", "/BOOT", "/SYS", "/PROC", "/VAR", "/LIB", "/ROOT"
         )
-        if upper in forbidden_exact:
-            return False
-        for pref in protected_prefixes:
-            if upper == pref or upper.startswith(pref + ("\\" if platform.system() == "Windows" else "/")):
+        for cand in (raw_upper, upper):
+            if cand in forbidden_exact:
                 return False
+            for pref in protected_prefixes:
+                if cand == pref or cand.startswith(pref + "\\") or cand.startswith(pref + "/"):
+                    return False
         return True
 
     def _enumerate_os_sessions(self):

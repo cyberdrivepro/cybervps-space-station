@@ -36,7 +36,7 @@ During Phase 11, every layer of the CyberVPS Windows Platform was audited, teste
 | Host Backup & Restore (`ZIP + SHA-256`) | **PASS — Verified** | Real archive creation, SHA-256 integrity verify, zip-slip & zip-symlink guards, byte-for-byte Windows disk restore, restart survival. |
 | Automation Engine & Restart Recovery | **PASS — Verified** | All 8 job types wired (`app_health`, `backup`, `script`, etc.); interrupted `'running'` jobs automatically recover to `'interrupted_recovered'` on restart. |
 | Dashboard (`index.html`, `windows-platform-views.js`) | **PASS — Verified** | Parity check (`1273036 bytes`), `depth=0`, dynamic selector refresh, interactive Backup/Automation/Registry/Firewall/Security Center controls. |
-| Windows Installers (`.exe` + `.msi`) | **PASS — Verified** | Embedded offline runtime EXEs (`819,200` bytes) + self-contained MSI (`176,128` bytes, `#agent.cab`), offline extraction + `--repair` + `msiexec /a` exit `0`. (Unsigned build: Authenticode requires CI PFX). |
+| Windows Installers (`.exe` + `.msi`) | **PASS — Verified** | Embedded offline runtime EXEs (`819,712` bytes) + self-contained MSI (`176,128` bytes, `#agent.cab`), offline extraction + `--repair` + `msiexec /a` exit `0`. (Unsigned build: Authenticode requires CI PFX). |
 | Multi-Device Scale (`1 -> 1,000` simulated) | **PARTIAL — Partially verified** | Paginated query (`0.92ms`), HMAC signing (`51.97ms`), bulk concurrency verified on 1,000 simulated in-memory nodes (`52 MB` RSS); 1,000 physical live WS connections **NOT TESTED**. |
 | Multi-OS / Multi-Session Matrix | **NOT TESTED** | Windows 11, Server 2019/2022/2025, Windows Home, ARM64, and elevated `SYSTEM` multi-RDP hardware unavailable in local environment. |
 
