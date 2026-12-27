@@ -17,10 +17,45 @@ param (
     [Parameter()]
     [ValidateSet("user", "admin", "both", "auto")]
     [string]$Profile = "auto",
+    [Parameter()]
+    [ValidateSet("Auto", "User", "Machine")]
+    [string]$Scope = "Auto",
+    [Parameter()]
+    [ValidateSet("Auto", "Code", "Dashboard")]
+    [string]$EnrollmentMode = "Auto",
+    [Parameter()]
+    [string]$EnrollmentCode = "",
+    [switch]$Repair,
+    [switch]$Uninstall,
+    [switch]$Diagnostics,
     [switch]$RegisterProtocolHandler,
     [Parameter()]
     [string]$TargetMachineId = ""
 )
+
+if ($Scope -eq "User") { $Profile = "user" }
+elseif ($Scope -eq "Machine") { $Profile = "admin" }
+
+if ($Diagnostics) {
+    $isAdm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    [PSCustomObject]@{
+        installer_version = "2.3.0"
+        scope_requested = $Scope
+        profile_resolved = $Profile
+        is_elevated = $isAdm
+        server = $Server
+        install_base = (Join-Path $HOME ".cybervps")
+    } | ConvertTo-Json -Compress
+    exit 0
+}
+
+if ($Uninstall) {
+    & schtasks.exe /Delete /TN "CyberVPSAgent" /F 2>$null | Out-Null
+    Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "CyberVPSAgent" -ErrorAction SilentlyContinue
+    Remove-Item -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CyberVPSAgent" -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "[+] CyberVPS Host Agent uninstalled via PowerShell installer." -ForegroundColor Green
+    exit 0
+}
 
 $ErrorActionPreference = 'Stop'
 

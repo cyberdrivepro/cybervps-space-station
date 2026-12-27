@@ -183,16 +183,71 @@
             <button class="btn btn-secondary" style="font-size:0.78rem;" onclick="window.Cyber5in1Views.triggerRepair()">🛠️ Canonical Repair</button>
             <button class="btn btn-secondary" style="font-size:0.78rem; color:#f59e0b;" onclick="window.Cyber5in1Views.mintUninstallToken()">🔑 Issue Uninstall Auth Token</button>
           </div>
-          <pre id="c5-res-pre" style="font-size:0.78rem; background:rgba(2,6,23,0.5); padding:1rem; border-radius:8px; max-height:380px; overflow:auto;"></pre>
+          <pre id="c5-res-pre" style="font-size:0.78rem; background:rgba(2,6,23,0.5); padding:1rem; border-radius:8px; max-height:260px; overflow:auto; margin-bottom:1rem;"></pre>
+          <div style="padding:0.9rem; border:1px solid rgba(56,189,248,0.3); border-radius:10px; background:rgba(15,23,42,0.5);">
+            <div style="font-weight:700; margin-bottom:0.65rem; font-size:0.95rem;">📦 One-Click &amp; Enterprise Installer Generator (No Permanent Embedded Secrets)</div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.65rem;">
+              <input id="c5-inst-org" class="form-control" value="default" placeholder="Org ID" style="max-width:120px; font-size:0.78rem;" />
+              <input id="c5-inst-grp" class="form-control" value="windows-fleet" placeholder="Device Group" style="max-width:140px; font-size:0.78rem;" />
+              <select id="c5-inst-scope" class="form-control" style="max-width:165px; font-size:0.78rem;">
+                <option value="auto">Scope: Auto (Standard First)</option>
+                <option value="user">Scope: Per-User (No UAC)</option>
+                <option value="machine">Scope: Machine (Admin)</option>
+              </select>
+              <select id="c5-inst-arch" class="form-control" style="max-width:100px; font-size:0.78rem;">
+                <option value="x64">x64</option>
+                <option value="arm64">ARM64</option>
+              </select>
+              <button class="btn btn-primary" style="font-size:0.76rem;" onclick="window.Cyber5in1Views.mintActivationCode()">🎟️ Mint 1-Time Code</button>
+              <button class="btn btn-secondary" style="font-size:0.76rem;" onclick="window.Cyber5in1Views.generateInstaller()">⚡ Generate Installer</button>
+            </div>
+            <pre id="c5-inst-pre" style="font-size:0.76rem; background:rgba(2,6,23,0.6); padding:0.75rem; border-radius:6px; max-height:220px; overflow:auto;">Loading installer release status...</pre>
+          </div>
         `);
       }
       const mId = syncSelector('c5-res-mach');
       const pre = document.getElementById('c5-res-pre');
+      this.loadInstallerStatus();
       if (!mId) { if (pre) pre.textContent = 'No enrolled machines.'; return; }
       try {
         const res = await req(`/api/v1/resilience/${encodeURIComponent(mId)}/status`);
         if (pre) pre.textContent = JSON.stringify(res, null, 2);
       } catch (err) { if (pre) pre.textContent = err.message; }
+    },
+
+    async loadInstallerStatus() {
+      const pre = document.getElementById('c5-inst-pre');
+      if (!pre) return;
+      try {
+        const [rel, st] = await Promise.all([
+          req('/api/v1/installer/releases').catch(e => ({ error: e.message })),
+          req('/api/v1/installer/status').catch(e => ({ error: e.message }))
+        ]);
+        pre.textContent = JSON.stringify({ releases: rel.release, deployed_devices: st.devices }, null, 2);
+      } catch (err) { pre.textContent = err.message; }
+    },
+
+    async mintActivationCode() {
+      const org_id = document.getElementById('c5-inst-org')?.value.trim() || 'default';
+      const device_group = document.getElementById('c5-inst-grp')?.value.trim() || 'default';
+      const scope_policy = document.getElementById('c5-inst-scope')?.value || 'auto';
+      try {
+        const res = await req('/api/v1/installer/codes', { method: 'POST', body: JSON.stringify({ org_id, device_group, scope_policy }) });
+        document.getElementById('c5-inst-pre').textContent = JSON.stringify(res, null, 2);
+        toast(`1-Time Activation Code: ${res.enrollment_code}`, 'success');
+      } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async generateInstaller() {
+      const org_id = document.getElementById('c5-inst-org')?.value.trim() || 'default';
+      const device_group = document.getElementById('c5-inst-grp')?.value.trim() || 'default';
+      const preferred_scope = document.getElementById('c5-inst-scope')?.value || 'auto';
+      const arch = document.getElementById('c5-inst-arch')?.value || 'x64';
+      try {
+        const res = await req('/api/v1/installer/generate', { method: 'POST', body: JSON.stringify({ org_id, device_group, preferred_scope, arch }) });
+        document.getElementById('c5-inst-pre').textContent = JSON.stringify(res.installer, null, 2);
+        toast('Preconfigured installer generated (short-lived token)', 'success');
+      } catch (err) { toast(err.message, 'error'); }
     },
 
     async verifyIntegrity() {

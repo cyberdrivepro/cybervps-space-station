@@ -10621,6 +10621,8 @@ class CyberVPSAgent:
             threading.Thread(target=self.handle_file_search, args=(payload,), daemon=True).start()
         elif c_type == "HardwareDeepProbe":
             threading.Thread(target=self.handle_hardware_deep_probe, args=(payload,), daemon=True).start()
+        elif c_type == "InstallerHandoverStepDown":
+            threading.Thread(target=self.handle_installer_handover_stepdown, args=(payload,), daemon=True).start()
         elif c_type in ["RestartAgent", "AgentRestart"]:
             threading.Thread(target=self.handle_restart_agent, args=(payload,), daemon=True).start()
         elif c_type in ["StopAgent", "AgentStop"]:
@@ -13239,6 +13241,24 @@ setInterval(tick,1000);tick();
         except Exception as e:
             self._send_rpc_err(req_id, e)
 
+    def handle_installer_handover_stepdown(self, payload):
+        req_id = payload.get("request_id")
+        try:
+            is_elev = self._is_running_as_admin() if hasattr(self, "_is_running_as_admin") else False
+            self._send_rpc_ok(req_id, {
+                "stepped_down": (not is_elev),
+                "is_elevated": is_elev,
+                "new_admin_pid": payload.get("new_admin_pid"),
+                "note": "Standard user background instance yielding to verified Administrator Machine Service" if not is_elev else "Already running in Administrator mode; ignoring step-down"
+            })
+            if not is_elev:
+                def _graceful_yield():
+                    time.sleep(0.8)
+                    os._exit(0)
+                threading.Thread(target=_graceful_yield, daemon=True).start()
+        except Exception as e:
+            self._send_rpc_err(req_id, e)
+
     def handle_restart_agent(self, payload):
         req_id = payload.get("request_id")
         print("[*] AGENT SERVICE RESTART REQUEST RECEIVED")
@@ -14914,6 +14934,9 @@ if __name__ == "__main__":
                 sys.stderr = _fp
             except Exception:
                 pass
+            i += 2
+        elif a in ("--mode",) and i + 1 < len(args):
+            os.environ["CYBERVPS_INSTALL_SCOPE"] = str(args[i + 1]).strip().lower()
             i += 2
         elif not a.startswith("-"):
             if a.lower() in ("start", "run", "daemon"):

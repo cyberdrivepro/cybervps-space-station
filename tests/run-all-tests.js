@@ -2226,6 +2226,14 @@ async function runTests() {
   assert(p71Out.includes('PHASES 12-14 & 5-IN-1 REAL WINDOWS E2E SUITE PASSED'), 'Phases 12-14 suite must pass');
   console.log('  ✅ Phases 12-14 Universal Connectivity, SSH, Resilience, Defender Hygiene & 5-in-1 Differentiators verified.');
 
+  // -------------------------------------------------------------------------
+  // [TEST 72] Phases 15-19: One-Click Zero-Blocking Installer, Codes, Handover & Dual MSI
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 72] Running Phases 15-19 One-Click Installer, Enrollment Codes & Handover verification...');
+  const p72Out = execSync('node tests/test-phase15-19-oneclick-installer.js', { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert(p72Out.includes('PHASES 15-19 ONE-CLICK & PROTECTED INSTALLER SUITE PASSED'), 'Phases 15-19 suite must pass');
+  console.log('  ✅ Phases 15-19 One-Click Installer, 1-Time Codes, Protected Coordinator & Dual MSI verified.');
+
   // Clean up
   winBridge.stop();
   agentWs.close();

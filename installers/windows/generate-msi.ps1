@@ -11,7 +11,9 @@ param(
     [string]$OutputPath = (Join-Path $PSScriptRoot "..\..\dist\windows\CyberVPS-Host-Agent-x64.msi"),
     [string]$Version = "2.3.0",
     [ValidateSet("x64", "arm64")]
-    [string]$Arch = "x64"
+    [string]$Arch = "x64",
+    [ValidateSet("Machine", "User")]
+    [string]$Context = "Machine"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -130,23 +132,27 @@ if (Test-Path (Join-Path $baseDir "cybervps.py")) { Copy-Item (Join-Path $baseDi
     Execute-Sql $db 'CREATE TABLE AdvtExecuteSequence (Action CHAR(72) NOT NULL, Condition LONGCHAR, Sequence SHORT PRIMARY KEY Action)'
 
     # 2. PROPERTIES & UPGRADE METADATA
-    $productCode = "{E5B453A2-89C1-4D56-9A1B-E748B9234001}"
-    $upgradeCode = "{D4A34291-78B0-4C45-890A-F637A8123002}"
+    $isUserCtx = ($Context -eq "User")
+    $productCode = if ($isUserCtx) { "{E5B453A2-89C1-4D56-9A1B-E748B9234101}" } else { "{E5B453A2-89C1-4D56-9A1B-E748B9234001}" }
+    $upgradeCode = if ($isUserCtx) { "{D4A34291-78B0-4C45-890A-F637A8123102}" } else { "{D4A34291-78B0-4C45-890A-F637A8123002}" }
+    $prodTitle = if ($isUserCtx) { "CyberVPS User Agent ($Arch)" } else { "CyberVPS Host Agent ($Arch)" }
 
     $properties = @(
         @("ProductCode", $productCode),
-        @("ProductName", "CyberVPS Host Agent ($Arch)"),
+        @("ProductName", $prodTitle),
         @("ProductVersion", $Version),
         @("ProductLanguage", "1033"),
         @("Manufacturer", "CyberVPS Space Station Team"),
         @("UpgradeCode", $upgradeCode),
-        @("ALLUSERS", "2"),
         @("MSIINSTALLPERUSER", "1"),
         @("ARPHELPLINK", "https://cyberdrivepro.github.io/cybervps-space-station/"),
         @("ARPURLINFOABOUT", "https://github.com/cyberdrivepro/cybervps-space-station"),
         @("SecureCustomProperties", "WIX_DOWNGRADE_DETECTED;WIX_UPGRADE_DETECTED;CYBERVPS_SERVER;CYBERVPS_TOKEN"),
         @("CYBERVPS_SERVER", "http://127.0.0.1:8080")
     )
+    if (-not $isUserCtx) {
+        $properties += ,@("ALLUSERS", "2")
+    }
     foreach ($prop in $properties) {
         Execute-Sql $db "INSERT INTO Property (Property, Value) VALUES ('$($prop[0])', '$($prop[1])')"
     }
@@ -156,8 +162,13 @@ if (Test-Path (Join-Path $baseDir "cybervps.py")) { Copy-Item (Join-Path $baseDi
     # 3. DIRECTORY TREE
     Execute-Sql $db "INSERT INTO Directory (Directory, Directory_Parent, DefaultDir) VALUES ('TARGETDIR', NULL, 'SourceDir')"
     Execute-Sql $db "INSERT INTO Directory (Directory, Directory_Parent, DefaultDir) VALUES ('System64Folder', 'TARGETDIR', 'Sys64')"
-    Execute-Sql $db "INSERT INTO Directory (Directory, Directory_Parent, DefaultDir) VALUES ('ProgramFiles64Folder', 'TARGETDIR', 'PFiles64')"
-    Execute-Sql $db "INSERT INTO Directory (Directory, Directory_Parent, DefaultDir) VALUES ('INSTALLDIR', 'ProgramFiles64Folder', 'CyberVPS')"
+    if ($isUserCtx) {
+        Execute-Sql $db "INSERT INTO Directory (Directory, Directory_Parent, DefaultDir) VALUES ('LocalAppDataFolder', 'TARGETDIR', 'LocalApp')"
+        Execute-Sql $db "INSERT INTO Directory (Directory, Directory_Parent, DefaultDir) VALUES ('INSTALLDIR', 'LocalAppDataFolder', 'CyberVPS')"
+    } else {
+        Execute-Sql $db "INSERT INTO Directory (Directory, Directory_Parent, DefaultDir) VALUES ('ProgramFiles64Folder', 'TARGETDIR', 'PFiles64')"
+        Execute-Sql $db "INSERT INTO Directory (Directory, Directory_Parent, DefaultDir) VALUES ('INSTALLDIR', 'ProgramFiles64Folder', 'CyberVPS')"
+    }
     Execute-Sql $db "INSERT INTO Directory (Directory, Directory_Parent, DefaultDir) VALUES ('BINDIR', 'INSTALLDIR', 'bin')"
 
     # 4. FEATURE & COMPONENTS

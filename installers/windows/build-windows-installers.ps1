@@ -69,6 +69,8 @@ if (-not (Test-Path $agentPayload) -or -not (Test-Path $cliPayload)) {
 }
 
 $resArgs = @(
+    "/reference:System.Windows.Forms.dll",
+    "/reference:System.Drawing.dll",
     "/resource:$agentPayload,CyberVPS.universal-agent.py",
     "/resource:$cliPayload,CyberVPS.cybervps.py"
 )
@@ -82,6 +84,16 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 Write-Host "  [+] Built: $universalExe ($([math]::Round((Get-Item $universalExe).Length / 1KB, 1)) KB)"
+
+# 3b. Compile CyberVPS-Setup-OneClick-x64.exe (Console-Free WinForms Zero-Blocking One-Click UI)
+$oneClickExe = Join-Path $OutputDir "CyberVPS-Setup-OneClick-x64.exe"
+Write-Host "`n[*] Compiling CyberVPS-Setup-OneClick-x64.exe (Zero-Blocking GUI Mode)..."
+& $cscPath /nologo /optimize+ /target:winexe /define:GUI_DEFAULT /platform:x64 "/win32manifest:$userManifest" @resArgs "/out:$oneClickExe" $setupSource
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to compile CyberVPS-Setup-OneClick-x64.exe"
+    exit 1
+}
+Write-Host "  [+] Built: $oneClickExe ($([math]::Round((Get-Item $oneClickExe).Length / 1KB, 1)) KB)"
 
 # 4. Compile CyberVPS-Setup-Admin-x64.exe (Explicit UAC requireAdministrator + Embedded Runtime)
 $adminExe = Join-Path $OutputDir "CyberVPS-Setup-Admin-x64.exe"
@@ -103,16 +115,25 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "  [+] Built: $userExe ($([math]::Round((Get-Item $userExe).Length / 1KB, 1)) KB)"
 
-# 6. Generate CyberVPS-Host-Agent-x64.msi
+# 6. Generate CyberVPS-Host-Agent-x64.msi (Machine / Dual-Purpose) & CyberVPS-User-Agent-x64.msi (Per-User)
 $msiFile = Join-Path $OutputDir "CyberVPS-Host-Agent-x64.msi"
+$userMsiFile = Join-Path $OutputDir "CyberVPS-User-Agent-x64.msi"
 $genMsiScript = Join-Path $PSScriptRoot "generate-msi.ps1"
 Write-Host "`n[*] Generating CyberVPS-Host-Agent-x64.msi..."
-& powershell -NoProfile -ExecutionPolicy Bypass -File $genMsiScript -OutputPath $msiFile -Version $Version
+& powershell -NoProfile -ExecutionPolicy Bypass -File $genMsiScript -OutputPath $msiFile -Version $Version -Context Machine
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $msiFile)) {
     Write-Error "Failed to generate CyberVPS-Host-Agent-x64.msi"
     exit 1
 }
 Write-Host "  [+] Built: $msiFile ($([math]::Round((Get-Item $msiFile).Length / 1KB, 1)) KB)"
+
+Write-Host "`n[*] Generating CyberVPS-User-Agent-x64.msi..."
+& powershell -NoProfile -ExecutionPolicy Bypass -File $genMsiScript -OutputPath $userMsiFile -Version $Version -Context User
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $userMsiFile)) {
+    Write-Error "Failed to generate CyberVPS-User-Agent-x64.msi"
+    exit 1
+}
+Write-Host "  [+] Built: $userMsiFile ($([math]::Round((Get-Item $userMsiFile).Length / 1KB, 1)) KB)"
 
 # 6b. Run Phase 14 Authenticode Signing & Gate Verification
 $signScript = Join-Path $PSScriptRoot "sign-release.ps1"
@@ -129,7 +150,7 @@ if (Test-Path $signScript) {
 # 7. Compute SHA-256 Checksums
 Write-Host "`n[*] Computing SHA-256 Checksums..."
 $checksumsFile = Join-Path $OutputDir "checksums.sha256"
-$builtFiles = @($universalExe, $adminExe, $userExe, $msiFile)
+$builtFiles = @($universalExe, $oneClickExe, $adminExe, $userExe, $msiFile, $userMsiFile)
 $checksumLines = @()
 $manifestArtifacts = @()
 
@@ -141,21 +162,27 @@ foreach ($file in $builtFiles) {
 
     $desc = switch ($fileName) {
         "CyberVPS-Setup-x64.exe" { "Universal Dual-Mode Bootstrapper (Auto-detects privilege, prompts UAC with graceful user fallback)" }
+        "CyberVPS-Setup-OneClick-x64.exe" { "Zero-Blocking GUI One-Click Installer (Instant Standard Start + Optional UAC Elevation)" }
         "CyberVPS-Setup-Admin-x64.exe" { "Administrator Setup (Embedded requireAdministrator manifest, registers 24/7 background Windows Service)" }
         "CyberVPS-Setup-User-x64.exe" { "Standard User Setup (Embedded asInvoker manifest, installs to %LOCALAPPDATA% without UAC prompt)" }
-        "CyberVPS-Host-Agent-x64.msi" { "Enterprise Windows Installer Package for GPO, Intune, SCCM, and Silent Cloud Provisioning" }
+        "CyberVPS-Host-Agent-x64.msi" { "Enterprise Machine Windows Installer Package for GPO, Intune, SCCM, and Silent Provisioning" }
+        "CyberVPS-User-Agent-x64.msi" { "Per-User Standard Windows Installer Package (%LOCALAPPDATA%, No UAC)" }
         Default { "CyberVPS Host Agent Package" }
     }
 
     $targetMode = switch ($fileName) {
         "CyberVPS-Setup-Admin-x64.exe" { "administrator" }
         "CyberVPS-Setup-User-x64.exe" { "user" }
+        "CyberVPS-Setup-OneClick-x64.exe" { "oneclick_standard_first" }
         "CyberVPS-Host-Agent-x64.msi" { "enterprise_msi" }
+        "CyberVPS-User-Agent-x64.msi" { "user_msi" }
         Default { "dual_mode" }
     }
 
     $installCmd = switch ($fileName) {
         "CyberVPS-Host-Agent-x64.msi" { "msiexec /i $fileName /qn" }
+        "CyberVPS-User-Agent-x64.msi" { "msiexec /i $fileName /qn" }
+        "CyberVPS-Setup-OneClick-x64.exe" { ".\$fileName" }
         Default { ".\$fileName --silent" }
     }
 

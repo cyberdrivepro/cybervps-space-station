@@ -69,6 +69,7 @@ const { createWindowsLifecycleHandler } = require('./core/windows-lifecycle-rout
 const { createConnectivityHandler } = require('./core/connectivity-engine');
 const { createResilienceHandler } = require('./core/resilience-engine');
 const { create5in1Handler } = require('./core/platform-5in1-routes');
+const { createInstallerHandler } = require('./core/installer-engine');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const correlationStore = new AsyncLocalStorage();
@@ -310,6 +311,35 @@ const handle5in1Http = create5in1Handler({
   sendAgentRequest: (...args) => sendAgentRequest(...args),
   logAudit: (...args) => logAudit(...args),
   savePersistentState: () => flushPersistentState()
+});
+const handleInstallerHttp = createInstallerHandler({
+  db,
+  rootDir: path.resolve(__dirname, '..'),
+  findMachine: (id) => findMachine(id),
+  sendAgentRequest: (...args) => sendAgentRequest(...args),
+  logAudit: (...args) => logAudit(...args),
+  savePersistentState: () => flushPersistentState(),
+  mintBootstrapCapability: ({ ttlSeconds = 1800, issuedBy = 'installer', meta = {} } = {}) => {
+    const expiresAt = Date.now() + (ttlSeconds * 1000);
+    const expHex = expiresAt.toString(16);
+    const nonce = crypto.randomBytes(8).toString('hex');
+    const sig = crypto.createHmac('sha256', BOOTSTRAP_SECRET).update(`${expHex}:${nonce}`).digest('hex').slice(0, 24);
+    const ticket = `cvps_boot_${expHex}_${nonce}_${sig}`;
+    db.bootstrapCapabilities.set(ticket, {
+      ticket,
+      created_at: Date.now(),
+      expires_at: expiresAt,
+      used: false,
+      consumed_by: null,
+      consumed_at: null,
+      issued_by: issuedBy,
+      ...meta
+    });
+    return { ticket, expires_at: new Date(expiresAt).toISOString() };
+  },
+  verifyBootstrapTicket: (t) => verifyBootstrapTicket(t),
+  verifyAdminAuthorization: (req) => verifyAdminAuthorization(req),
+  verifyPairingOrEnrollToken: (t) => isValidEnrollmentToken(t)
 });
 const handleMaintenanceHttp = createMaintenanceHandler({
   maintenance: maintenanceManager,
@@ -805,6 +835,16 @@ function loadPersistentState() {
           if (dp && dp.machine_id) db.desktopPermissions.set(dp.machine_id, dp);
         }
       }
+      if (Array.isArray(data.enrollmentCodes)) {
+        for (const ec of data.enrollmentCodes) {
+          if (ec && ec.code && ec.expires_at > Date.now()) db.enrollmentCodes.set(ec.code, ec);
+        }
+      }
+      if (Array.isArray(data.installerRuns)) {
+        for (const ir of data.installerRuns) {
+          if (ir && ir.install_job_id) db.installerRuns.set(ir.install_job_id, ir);
+        }
+      }
       loadBackendInventoryState();
       console.log(`[*] Loaded persistent state: ${db.machines.size} machines, ${db.bridgeMappings.size} bridges, ${db.tunnels.size} tunnels, ${db.backends.size} backends, ${db.customBackends.size} custom backends, ${db.recoveryProfiles.size} recovery profiles`);
     } else {
@@ -861,6 +901,8 @@ function executeAtomicSave() {
       tamperEvents: (db.tamperEvents || []).slice(0, 300),
       copilotReports: (db.copilotReports || []).slice(0, 100),
       desktopPermissions: Array.from(db.desktopPermissions ? db.desktopPermissions.values() : []).filter(dp => dp && !isTestMachine(dp.machine_id)),
+      enrollmentCodes: Array.from(db.enrollmentCodes ? db.enrollmentCodes.values() : []).filter(ec => ec && ec.expires_at > Date.now()),
+      installerRuns: Array.from(db.installerRuns ? db.installerRuns.values() : []).slice(-100),
       saved_at: new Date().toISOString()
     };
 
@@ -1770,6 +1812,7 @@ function isViewerDeniedRequest(req) {
     '/api/v1/ssh/',
     '/api/v1/winrm/',
     '/api/v1/resilience/',
+    '/api/v1/installer/',
     '/api/v1/jobs',
     '/api/v1/auth/enrollment-tokens'
   ];
@@ -1967,7 +2010,11 @@ const PUBLIC_API_ALLOWLIST = new Set([
   '/api/v1/terminal/session',
   '/api/v1/apps/stream/token',
   '/api/v1/remote-desktop/session',
-  '/api/v1/desktop/session'
+  '/api/v1/desktop/session',
+  // Installer 1-time code redemption & ticket-authenticated installer state/handover
+  '/api/v1/installer/codes/redeem',
+  '/api/v1/installer/state',
+  '/api/v1/installer/handover'
 ]);
 
 function isPublicApiRoute(pathname) {
@@ -2261,6 +2308,10 @@ server.on('request', async (req, res) => {
   }
 
   if (await handle5in1Http(req, res, pathname, parsedUrl)) {
+    return;
+  }
+
+  if (await handleInstallerHttp(req, res, pathname, parsedUrl)) {
     return;
   }
 

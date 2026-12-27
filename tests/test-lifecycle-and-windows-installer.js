@@ -281,7 +281,7 @@ runTest('Windows installer artifacts and SHA-256 integrity manifest', () => {
     assert.strictEqual(manifest.architecture, 'x64');
     assert.strictEqual(manifest.platform, 'windows');
     assert(Array.isArray(manifest.artifacts), 'manifest.artifacts must be an array');
-    assert.strictEqual(manifest.artifacts.length, 4, 'manifest must have 4 artifacts');
+    assert(manifest.artifacts.length >= 4, `manifest must have at least 4 artifacts (got ${manifest.artifacts.length})`);
 
     const modes = manifest.artifacts.map(a => a.target_mode);
     assert(modes.includes('dual_mode'), 'Manifest must include dual_mode');
