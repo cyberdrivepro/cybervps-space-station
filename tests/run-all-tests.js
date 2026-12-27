@@ -2234,6 +2234,14 @@ async function runTests() {
   assert(p72Out.includes('PHASES 15-19 ONE-CLICK & PROTECTED INSTALLER SUITE PASSED'), 'Phases 15-19 suite must pass');
   console.log('  ✅ Phases 15-19 One-Click Installer, 1-Time Codes, Protected Coordinator & Dual MSI verified.');
 
+  // -------------------------------------------------------------------------
+  // [TEST 73] CyberVPS 3.0 Advanced Operations Dashboard & Capability Adapter
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 73] Running CyberVPS 3.0 Dashboard, Capability Adapter & Cross-Platform Fleet checks...');
+  const p73Out = execSync('node tests/test-dashboard-3.js', { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert(p73Out.includes('CYBERVPS 3.0 DASHBOARD VERIFICATION SUITE PASSED'), 'Dashboard 3.0 suite must pass');
+  console.log('  ✅ CyberVPS 3.0 Dashboard Shell, Ctrl+K Palette, Device Workspace & Windows/Linux Adapter verified.');
+
   // Clean up
   winBridge.stop();
   agentWs.close();

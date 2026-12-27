@@ -12,6 +12,9 @@ class StationRouter {
     this.moduleTitles = {
       overview: 'System Overview & Control Plane',
       fleet: 'Enrolled Instances Fleet',
+      'device-workspace': 'Unified Device Operations Workspace',
+      installer: 'Installer & Release Center',
+      jobs: 'Background Jobs Center',
       recovery: 'Disaster Recovery & Full-Wipe Re-Enrollment',
       apps: 'Application Discovery & Live Viewer',
       rdp: 'Remote Desktop (RDP / noVNC / RustDesk)',

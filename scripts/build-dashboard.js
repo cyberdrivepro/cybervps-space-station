@@ -35,7 +35,11 @@ function build(options = {}) {
     'modules/cyber-control-view.js',
     'modules/maintenance-view.js',
     'modules/windows-platform-views.js',
-    'modules/connectivity-resilience-views.js'
+    'modules/connectivity-resilience-views.js',
+    'modules/capability-adapter.js',
+    'modules/dashboard-3-shell.js',
+    'modules/device-workspace-view.js',
+    'modules/dashboard-3-ops.js'
   ];
 
   let bundledJs = '';

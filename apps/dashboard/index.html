@@ -998,6 +998,9 @@
     <ul class="nav-list">
       <li><a class="nav-item active" onclick="navigate('overview')"><svg viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Overview</a></li>
       <li><a class="nav-item" onclick="navigate('machines')"><svg viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>Instances Fleet</a></li>
+      <li><a class="nav-item" onclick="navigate('device-workspace')">🧩 Device Workspace</a></li>
+      <li><a class="nav-item" onclick="navigate('jobs')">⚙️ Jobs Center</a></li>
+      <li><a class="nav-item" onclick="navigate('installer')">📦 Installer Center</a></li>
       <li><a class="nav-item" onclick="navigate('recovery')"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>Disaster Recovery</a></li>
       <li><a class="nav-item" onclick="navigate('apps')"><svg viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>Applications</a></li>
       <li><a class="nav-item" onclick="navigate('desktop')"><svg viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/><circle cx="12" cy="10" r="2"/></svg>Remote Desktop</a></li>
@@ -3933,6 +3936,18 @@
         <div id="wall-view-root"></div>
       </div>
 
+      <div id="view-device-workspace" class="view-panel" style="display:none;">
+        <div id="device-workspace-root"></div>
+      </div>
+
+      <div id="view-jobs" class="view-panel" style="display:none;">
+        <div id="jobs-view-root"></div>
+      </div>
+
+      <div id="view-installer" class="view-panel" style="display:none;">
+        <div id="installer-view-root"></div>
+      </div>
+
       <!-- VIEW: OPEN-SOURCE INTEGRATIONS & ECOSYSTEM HUB -->
       <div id="view-integrations" class="view-panel" style="display:none;">
         <div class="card" style="border:1px solid rgba(6,182,212,0.3); background:var(--bg-surface); box-shadow:0 8px 32px rgba(0,0,0,0.3);">
@@ -6810,7 +6825,8 @@
           })()}</td>
           <td style="font-size:0.75rem; color:var(--text-muted);">${formatTime(m.last_seen)}</td>
           <td style="white-space:nowrap;">
-            <button class="btn btn-secondary" style="padding:0.3rem 0.5rem; font-size:0.72rem;" onclick="openDeviceDetails('${m.id}')" title="Neofetch & Tailscale Specs">Intel</button>
+            <button class="btn btn-primary" style="padding:0.3rem 0.55rem; font-size:0.72rem;" onclick="window.CyberDeviceWorkspace ? window.CyberDeviceWorkspace.open('${m.id}') : openDeviceDetails('${m.id}')" title="Open Unified Device Workspace">Workspace</button>
+            <button class="btn btn-secondary" style="padding:0.3rem 0.5rem; font-size:0.72rem; margin-left:2px;" onclick="openDeviceDetails('${m.id}')" title="Neofetch & Tailscale Specs">Intel</button>
             <button class="btn btn-secondary" style="padding:0.3rem 0.5rem; font-size:0.72rem; margin-left:2px;" onclick="openFileManagerForMachine('${m.id}')" title="FTP/SFTP File Manager">Files</button>
             <button class="btn btn-secondary" style="padding:0.3rem 0.5rem; font-size:0.72rem; margin-left:2px;" onclick="openTerminalForMachine('${m.id}')" title="Browser Web Terminal">Terminal</button>
             <button class="btn btn-secondary" style="padding:0.3rem 0.5rem; font-size:0.72rem; margin-left:2px;" onclick="openServicesForMachine('${m.id}')" title="Processes & OS Services">Services</button>
@@ -11482,6 +11498,13 @@
       const navTitles = {
         'overview': 'Mission Control Overview',
         'machines': 'Instances Fleet',
+        'device-workspace': 'Unified Device Workspace',
+        'jobs': 'Background Jobs Center',
+        'installer': 'Installer & Release Center',
+        'connectivity': 'Universal Connection Center & SSH',
+        'resilience': 'Agent Resilience & Integrity',
+        'copilot': 'AI Remote Copilot',
+        'wall': 'Multi-PC Fleet Wall',
         'swarm': 'Ultra 20-Agent Swarm Mesh',
         'apps': 'Remote Application Manager',
         'backends': 'Multi-Backend High Availability (HA)',
@@ -11584,6 +11607,12 @@
         window.Cyber5in1Views.mountCopilot();
       } else if (viewName === 'wall' && window.Cyber5in1Views) {
         window.Cyber5in1Views.mountWall();
+      } else if (viewName === 'device-workspace' && window.CyberDeviceWorkspace) {
+        window.CyberDeviceWorkspace.mount();
+      } else if (viewName === 'jobs' && window.Cyber3Ops) {
+        window.Cyber3Ops.mountJobsCenter();
+      } else if (viewName === 'installer' && window.Cyber3Ops) {
+        window.Cyber3Ops.mountInstallerCenter();
       } else if (viewName === 'apps') {
         updateAppsMachineSelect();
         syncAppsInventory(false);
@@ -20260,6 +20289,9 @@ class StationRouter {
     this.moduleTitles = {
       overview: 'System Overview & Control Plane',
       fleet: 'Enrolled Instances Fleet',
+      'device-workspace': 'Unified Device Operations Workspace',
+      installer: 'Installer & Release Center',
+      jobs: 'Background Jobs Center',
       recovery: 'Disaster Recovery & Full-Wipe Re-Enrollment',
       apps: 'Application Discovery & Live Viewer',
       rdp: 'Remote Desktop (RDP / noVNC / RustDesk)',
@@ -25033,6 +25065,842 @@ if (typeof module !== 'undefined' && module.exports) {
       } catch (err) { grid.innerHTML = `<div style="color:#f87171;">${esc(err.message)}</div>`; }
     }
   };
+})();
+
+
+/* --- modules/capability-adapter.js --- */
+/**
+ * CYBERVPS 3.0 — CROSS-PLATFORM DEVICE CAPABILITY ADAPTER
+ * Normalizes Windows, Linux, and Unknown devices honestly without faking OS support.
+ */
+(function () {
+  function detectPlatform(m) {
+    const raw = String((m && (m.os_full_version || m.os || m.platform)) || '').toLowerCase();
+    if (raw.includes('win')) return 'windows';
+    if (raw.includes('linux') || raw.includes('ubuntu') || raw.includes('debian') || raw.includes('centos') || raw.includes('fedora') || raw.includes('alpine') || raw.includes('arch') || raw.includes('android') || raw.includes('termux')) {
+      return 'linux';
+    }
+    return 'unknown';
+  }
+
+  function isDeviceStale(m) {
+    if (!m || m.status !== 'online') return true;
+    if (!m.last_seen) return false;
+    const ms = Date.parse(m.last_seen);
+    if (!Number.isFinite(ms)) return false;
+    return (Date.now() - ms) > 90000;
+  }
+
+  function formatFreshness(lastSeen) {
+    if (!lastSeen) return 'Never seen';
+    const ms = Date.parse(lastSeen);
+    if (!Number.isFinite(ms)) return String(lastSeen);
+    const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (sec < 5) return 'Just now';
+    if (sec < 60) return `${sec}s ago`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+    return `${Math.floor(sec / 3600)}h ago`;
+  }
+
+  function normalizeDevice(m) {
+    if (!m) return null;
+    const platform = detectPlatform(m);
+    const reported = (m.capabilities && typeof m.capabilities === 'object') ? m.capabilities : {};
+    const isWin = platform === 'windows';
+    const isLinux = platform === 'linux';
+
+    const capabilities = {
+      remote_desktop: reported.remote_desktop !== undefined ? Boolean(reported.remote_desktop) : (isWin || Boolean(reported.vnc || reported.gui)),
+      terminal: reported.terminal !== undefined ? Boolean(reported.terminal) : (platform !== 'unknown'),
+      ssh: reported.ssh !== undefined ? Boolean(reported.ssh) : (platform !== 'unknown'),
+      file_manager: reported.file_manager !== undefined ? Boolean(reported.file_manager) : (platform !== 'unknown'),
+      process_manager: reported.process_manager !== undefined ? Boolean(reported.process_manager) : (platform !== 'unknown'),
+      service_manager: reported.service_manager !== undefined ? Boolean(reported.service_manager) : (platform !== 'unknown'),
+      application_manager: reported.application_manager !== undefined ? Boolean(reported.application_manager) : (platform !== 'unknown'),
+      monitoring: reported.monitoring !== undefined ? Boolean(reported.monitoring) : (platform !== 'unknown'),
+      hardware_monitoring: reported.hardware_monitoring !== undefined ? Boolean(reported.hardware_monitoring) : (platform !== 'unknown'),
+      network_manager: reported.network_manager !== undefined ? Boolean(reported.network_manager) : (platform !== 'unknown'),
+      firewall_manager: reported.firewall_manager !== undefined ? Boolean(reported.firewall_manager) : (isWin || Boolean(reported.ufw || reported.iptables)),
+      event_logs: reported.event_logs !== undefined ? Boolean(reported.event_logs) : (platform !== 'unknown'),
+      registry: isWin,
+      backup: reported.backup !== undefined ? Boolean(reported.backup) : (platform !== 'unknown'),
+      automation: reported.automation !== undefined ? Boolean(reported.automation) : (platform !== 'unknown'),
+      updates: reported.updates !== undefined ? Boolean(reported.updates) : (platform !== 'unknown'),
+      resilience: reported.resilience !== undefined ? Boolean(reported.resilience) : (platform !== 'unknown')
+    };
+
+    const cpu = m.telemetry?.cpu_percent ?? m.telemetry?.cpu_pct ?? m.cpu_usage ?? null;
+    let ram = m.telemetry?.memory_percent ?? m.telemetry?.ram_pct ?? null;
+    if (ram === null && m.memory_used_bytes && m.memory_total_bytes > 0) {
+      ram = Math.round((m.memory_used_bytes / m.memory_total_bytes) * 100);
+    }
+
+    return {
+      id: m.id,
+      hostname: m.friendly_name || m.hostname || m.id,
+      platform,
+      distribution: m.os_full_version || m.os || 'Unknown',
+      arch: m.arch || 'unknown',
+      agent_version: m.agent_version || '2.x',
+      install_scope: m.install_scope === 'admin' || m.install_scope === 'machine' || m.is_elevated ? 'Administrator Managed' : 'Standard User',
+      status: m.status || 'offline',
+      stale: isDeviceStale(m),
+      freshness: formatFreshness(m.last_seen),
+      virtual_ip: m.virtual_ip || null,
+      cpu_pct: cpu,
+      ram_pct: ram,
+      capabilities,
+      raw: m
+    };
+  }
+
+  window.CyberCapabilities = {
+    detectPlatform,
+    isDeviceStale,
+    formatFreshness,
+    normalizeDevice
+  };
+})();
+
+
+/* --- modules/dashboard-3-shell.js --- */
+/**
+ * CYBERVPS 3.0 — UNIFIED SHELL, 6-GROUP NAVIGATION, CTRL+K PALETTE & DENSITY ENGINE
+ */
+(function () {
+  const GROUPS = [
+    { id: 'workspace', label: 'A · WORKSPACE', routes: ['overview', 'wall', 'machines', 'device-workspace', 'vpn', 'bridge', 'infra'] },
+    { id: 'remote', label: 'B · REMOTE ACCESS', routes: ['desktop', 'terminal', 'sessions', 'files', 'connectivity', 'tunnels', 'ports'] },
+    { id: 'operations', label: 'C · OPERATIONS', routes: ['apps', 'processes', 'services', 'monitoring', 'hardware', 'details', 'network', 'firewall', 'eventviewer', 'registry', 'updates', 'backups', 'recovery', 'automation', 'jobs'] },
+    { id: 'security', label: 'D · SECURITY & AUDIT', routes: ['security', 'maintenance', 'resilience', 'logs'] },
+    { id: 'deployment', label: 'E · DEPLOYMENT', routes: ['installer', 'agents', 'backends', 'hosting'] },
+    { id: 'admin', label: 'F · ADMINISTRATION & AI', routes: ['copilot', 'doctor', 'integrations', 'replit', 'settings'] }
+  ];
+
+  function extractRouteFromLink(a) {
+    const oc = a.getAttribute('onclick') || '';
+    const m = oc.match(/navigate\(['"]([^'"]+)['"]/);
+    return m ? m[1] : null;
+  }
+
+  function getSavedJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (_) { return fallback; }
+  }
+
+  function setSavedJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
+  }
+
+  function applyDensity(density) {
+    const valid = ['compact', 'balanced', 'spacious'].includes(density) ? density : 'balanced';
+    document.body.classList.remove('density-compact', 'density-balanced', 'density-spacious');
+    document.body.classList.add('density-' + valid);
+    localStorage.setItem('cvps_density', valid);
+    const sel = document.getElementById('cvps-density-select');
+    if (sel) sel.value = valid;
+  }
+
+  function injectStyles() {
+    if (document.getElementById('cvps-3-shell-css')) return;
+    const style = document.createElement('style');
+    style.id = 'cvps-3-shell-css';
+    style.textContent = `
+      body.density-compact .card { margin-bottom: 0.65rem; }
+      body.density-compact .card-body { padding: 0.75rem 0.9rem; }
+      body.density-compact th, body.density-compact td { padding: 0.42rem 0.6rem; font-size: 0.78rem; }
+      body.density-spacious .card-body { padding: 1.45rem; }
+      body.sidebar-collapsed #app-sidebar { width: 68px; min-width: 68px; overflow: hidden; }
+      body.sidebar-collapsed #app-sidebar .brand-info,
+      body.sidebar-collapsed #app-sidebar .nav-group-title,
+      body.sidebar-collapsed #app-sidebar #cvps-nav-filter-wrap,
+      body.sidebar-collapsed #app-sidebar .sidebar-footer { display: none; }
+      .cvps-nav-group-hdr { display:flex; align-items:center; justify-content:space-between; padding:0.5rem 0.95rem 0.25rem; font-size:0.68rem; font-weight:700; letter-spacing:0.08em; color:var(--text-muted); cursor:pointer; user-select:none; border-top:1px solid rgba(148,163,184,0.08); margin-top:0.35rem; }
+      .cvps-nav-group-hdr:hover { color:var(--accent-cyan); }
+      .cvps-nav-pin { opacity:0.25; margin-left:auto; font-size:0.75rem; padding:0 4px; cursor:pointer; }
+      .nav-item:hover .cvps-nav-pin, .cvps-nav-pin.pinned { opacity:1; color:#fbbf24; }
+      #cvps-cmd-palette { position:fixed; inset:0; background:rgba(2,6,23,0.75); backdrop-filter:blur(4px); z-index:9999; display:none; align-items:flex-start; justify-content:center; padding-top:9vh; }
+      #cvps-cmd-palette.open { display:flex; }
+      .cvps-cmd-box { width:min(680px, 92vw); background:var(--bg-surface); border:1px solid var(--border-strong); border-radius:12px; box-shadow:0 24px 64px rgba(0,0,0,0.65); overflow:hidden; }
+      .cvps-cmd-row { padding:0.62rem 1rem; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; cursor:pointer; font-size:0.84rem; }
+      .cvps-cmd-row:hover { background:var(--bg-surface-hover); }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function enhanceSidebar() {
+    const sidebar = document.getElementById('app-sidebar');
+    if (!sidebar || sidebar.dataset.v3init) return;
+    sidebar.dataset.v3init = '1';
+
+    const origList = sidebar.querySelector('ul.nav-list');
+    if (!origList) return;
+
+    const allLinks = Array.from(origList.querySelectorAll('a.nav-item'));
+    const byRoute = new Map();
+    for (const a of allLinks) {
+      const r = extractRouteFromLink(a);
+      if (r && !byRoute.has(r)) byRoute.set(r, a);
+    }
+
+    const oldSection = sidebar.querySelector('.nav-section');
+    if (oldSection) oldSection.style.display = 'none';
+
+    const filterWrap = document.createElement('div');
+    filterWrap.id = 'cvps-nav-filter-wrap';
+    filterWrap.style.cssText = 'padding:0.45rem 0.85rem 0.35rem; display:flex; gap:0.35rem; align-items:center;';
+    filterWrap.innerHTML = `
+      <input id="cvps-nav-filter" class="form-control" placeholder="Filter nav (Ctrl+K)..." style="font-size:0.75rem; padding:0.3rem 0.55rem; flex:1;" />
+      <button type="button" class="btn btn-secondary" style="padding:0.28rem 0.5rem; font-size:0.72rem;" title="Collapse Sidebar" onclick="window.CyberShell.toggleRail()">⇔</button>
+    `;
+    sidebar.insertBefore(filterWrap, origList);
+
+    const favContainer = document.createElement('div');
+    favContainer.id = 'cvps-fav-group';
+    sidebar.insertBefore(favContainer, origList);
+
+    const collapsedState = getSavedJson('cvps_nav_groups', {});
+    const container = document.createElement('div');
+    container.id = 'cvps-grouped-nav';
+
+    GROUPS.forEach((grp) => {
+      const grpEl = document.createElement('div');
+      const hdr = document.createElement('div');
+      hdr.className = 'cvps-nav-group-hdr';
+      const isCol = Boolean(collapsedState[grp.id]);
+      hdr.innerHTML = `<span class="nav-group-title">${grp.label}</span><span>${isCol ? '+' : '−'}</span>`;
+      const ul = document.createElement('ul');
+      ul.className = 'nav-list';
+      ul.style.display = isCol ? 'none' : 'block';
+
+      grp.routes.forEach((rId) => {
+        const a = byRoute.get(rId);
+        if (!a) return;
+        const li = document.createElement('li');
+        a.setAttribute('data-route', rId);
+        const pin = document.createElement('span');
+        pin.className = 'cvps-nav-pin';
+        pin.textContent = '★';
+        pin.title = 'Pin to Favorites';
+        pin.onclick = (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          toggleFavorite(rId);
+        };
+        a.appendChild(pin);
+        li.appendChild(a);
+        ul.appendChild(li);
+      });
+
+      hdr.onclick = () => {
+        const cur = ul.style.display === 'none';
+        ul.style.display = cur ? 'block' : 'none';
+        hdr.querySelector('span:last-child').textContent = cur ? '−' : '+';
+        collapsedState[grp.id] = !cur;
+        setSavedJson('cvps_nav_groups', collapsedState);
+      };
+
+      if (ul.children.length > 0) {
+        grpEl.appendChild(hdr);
+        grpEl.appendChild(ul);
+        container.appendChild(grpEl);
+      }
+    });
+
+    // Preserve any uncategorized items safely
+    const remainingLis = Array.from(origList.querySelectorAll('li')).filter(li => li.children.length > 0);
+    if (remainingLis.length > 0) {
+      remainingLis.forEach(li => container.appendChild(li));
+    }
+    origList.replaceWith(container);
+
+    renderFavorites();
+
+    const filterInput = document.getElementById('cvps-nav-filter');
+    if (filterInput) {
+      filterInput.addEventListener('input', () => {
+        const q = filterInput.value.trim().toLowerCase();
+        container.querySelectorAll('a.nav-item').forEach((a) => {
+          const text = a.textContent.toLowerCase();
+          a.parentElement.style.display = (!q || text.includes(q)) ? '' : 'none';
+        });
+        if (q) {
+          container.querySelectorAll('ul.nav-list').forEach(u => { u.style.display = 'block'; });
+        }
+      });
+    }
+  }
+
+  function renderFavorites() {
+    const favBox = document.getElementById('cvps-fav-group');
+    if (!favBox) return;
+    const favs = getSavedJson('cvps_nav_favs', ['overview', 'machines', 'desktop', 'installer']);
+    document.querySelectorAll('.cvps-nav-pin').forEach(p => {
+      const r = p.parentElement && p.parentElement.getAttribute('data-route');
+      if (favs.includes(r)) p.classList.add('pinned');
+      else p.classList.remove('pinned');
+    });
+    if (!favs.length) { favBox.innerHTML = ''; return; }
+    favBox.innerHTML = `<div style="padding:0.25rem 0.95rem; font-size:0.65rem; font-weight:700; color:#fbbf24;">★ PINNED</div><div style="display:flex; gap:0.3rem; flex-wrap:wrap; padding:0.15rem 0.85rem 0.4rem;">${favs.slice(0, 6).map(r => `<button type="button" class="btn btn-secondary" style="font-size:0.68rem; padding:0.18rem 0.48rem;" onclick="navigate('${r}')">${r}</button>`).join('')}</div>`;
+  }
+
+  function toggleFavorite(routeId) {
+    let favs = getSavedJson('cvps_nav_favs', ['overview', 'machines', 'desktop', 'installer']);
+    if (favs.includes(routeId)) favs = favs.filter(x => x !== routeId);
+    else favs.push(routeId);
+    setSavedJson('cvps_nav_favs', favs);
+    renderFavorites();
+  }
+
+  function enhanceHeader() {
+    const hdrRight = document.querySelector('.header-right');
+    if (!hdrRight || document.getElementById('cvps-cmd-trigger')) return;
+
+    const btnCmd = document.createElement('button');
+    btnCmd.id = 'cvps-cmd-trigger';
+    btnCmd.className = 'btn btn-secondary';
+    btnCmd.title = 'Global Command Palette (Ctrl+K)';
+    btnCmd.style.cssText = 'font-size:0.76rem; padding:0.34rem 0.65rem; border-color:rgba(56,189,248,0.35);';
+    btnCmd.innerHTML = '🔍 Search <kbd style="font-size:0.65rem; opacity:0.8; margin-left:4px;">Ctrl+K</kbd>';
+    btnCmd.onclick = () => openCommandPalette();
+
+    const selDen = document.createElement('select');
+    selDen.id = 'cvps-density-select';
+    selDen.className = 'form-control';
+    selDen.title = 'Dashboard Density';
+    selDen.style.cssText = 'width:auto; font-size:0.74rem; padding:0.25rem 0.45rem;';
+    selDen.innerHTML = '<option value="balanced">Balanced</option><option value="compact">Compact</option><option value="spacious">Spacious</option>';
+    selDen.onchange = () => applyDensity(selDen.value);
+
+    const freshPill = document.createElement('span');
+    freshPill.id = 'cvps-freshness-pill';
+    freshPill.className = 'badge badge-subtle';
+    freshPill.style.cssText = 'font-size:0.7rem;';
+    freshPill.textContent = 'Syncing...';
+
+    hdrRight.insertBefore(freshPill, hdrRight.firstChild);
+    hdrRight.insertBefore(selDen, hdrRight.firstChild);
+    hdrRight.insertBefore(btnCmd, hdrRight.firstChild);
+
+    applyDensity(localStorage.getItem('cvps_density') || 'balanced');
+    setInterval(() => {
+      const machines = (window.appState && window.appState.machines) || [];
+      const online = machines.filter(m => m.status === 'online').length;
+      const el = document.getElementById('cvps-freshness-pill');
+      if (el) el.textContent = `${online}/${machines.length} Online · ${new Date().toLocaleTimeString()}`;
+    }, 3000);
+  }
+
+  function ensureCommandPalette() {
+    if (document.getElementById('cvps-cmd-palette')) return;
+    const modal = document.createElement('div');
+    modal.id = 'cvps-cmd-palette';
+    modal.innerHTML = `
+      <div class="cvps-cmd-box">
+        <div style="padding:0.8rem 1rem; border-bottom:1px solid var(--border-subtle); display:flex; gap:0.5rem; align-items:center;">
+          <span style="color:var(--accent-cyan);">⌘</span>
+          <input id="cvps-cmd-input" class="form-control" placeholder="Search devices, IPs, SSH profiles, jobs, or modules..." style="flex:1; font-size:0.9rem; border:none; background:transparent; box-shadow:none;" />
+          <button type="button" class="btn btn-secondary" style="font-size:0.72rem; padding:0.2rem 0.5rem;" onclick="window.CyberShell.closePalette()">ESC</button>
+        </div>
+        <div id="cvps-cmd-results" style="max-height:380px; overflow:auto;"></div>
+      </div>
+    `;
+    modal.onclick = (e) => { if (e.target === modal) closeCommandPalette(); };
+    document.body.appendChild(modal);
+
+    const input = document.getElementById('cvps-cmd-input');
+    input.addEventListener('input', () => renderPaletteResults(input.value));
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCommandPalette();
+      } else if (e.key === 'Escape') {
+        closeCommandPalette();
+      }
+    });
+  }
+
+  function openCommandPalette() {
+    ensureCommandPalette();
+    const modal = document.getElementById('cvps-cmd-palette');
+    modal.classList.add('open');
+    const input = document.getElementById('cvps-cmd-input');
+    input.value = '';
+    renderPaletteResults('');
+    setTimeout(() => input.focus(), 20);
+  }
+
+  function closeCommandPalette() {
+    const modal = document.getElementById('cvps-cmd-palette');
+    if (modal) modal.classList.remove('open');
+  }
+
+  function renderPaletteResults(query) {
+    const box = document.getElementById('cvps-cmd-results');
+    if (!box) return;
+    const q = String(query || '').trim().toLowerCase();
+    const items = [];
+
+    const machines = (window.appState && window.appState.machines) || [];
+    machines.forEach((m) => {
+      const n = window.CyberCapabilities ? window.CyberCapabilities.normalizeDevice(m) : { id: m.id, hostname: m.hostname || m.id, distribution: m.os, status: m.status };
+      items.push({
+        label: `Open Device: ${n.hostname} (${n.id})`,
+        meta: `${n.distribution} · ${n.status} · ${n.virtual_ip || 'no-vip'}`,
+        action: () => {
+          if (window.CyberDeviceWorkspace) window.CyberDeviceWorkspace.open(m.id);
+          else navigate('machines');
+        }
+      });
+    });
+
+    GROUPS.forEach((g) => {
+      g.routes.forEach((r) => {
+        items.push({
+          label: `Module: ${r}`,
+          meta: g.label,
+          action: () => navigate(r)
+        });
+      });
+    });
+
+    items.push({ label: 'Action: Open Installer Center (Mint Code / Generate)', meta: 'DEPLOYMENT', action: () => navigate('installer') });
+    items.push({ label: 'Action: Open Background Jobs Center', meta: 'OPERATIONS', action: () => navigate('jobs') });
+    items.push({ label: 'Action: Filter Offline Devices', meta: 'FLEET', action: () => { navigate('machines'); if (window.Cyber3Ops) window.Cyber3Ops.filterStatus('offline'); } });
+
+    const filtered = items.filter(it => !q || it.label.toLowerCase().includes(q) || it.meta.toLowerCase().includes(q)).slice(0, 20);
+    window.__cvpsCmdActions = filtered;
+    box.innerHTML = filtered.length ? filtered.map((it, idx) => `
+      <div class="cvps-cmd-row" onclick="window.__cvpsCmdActions[${idx}].action(); window.CyberShell.closePalette();">
+        <span>${it.label}</span>
+        <span class="badge badge-subtle" style="font-size:0.68rem;">${it.meta}</span>
+      </div>
+    `).join('') : '<div style="padding:1rem; color:var(--text-muted); text-align:center;">No matching devices or modules.</div>';
+  }
+
+  function init() {
+    injectStyles();
+    enhanceSidebar();
+    enhanceHeader();
+    ensureCommandPalette();
+  }
+
+  window.CyberShell = {
+    init,
+    openCommandPalette,
+    closePalette: closeCommandPalette,
+    applyDensity,
+    toggleRail: () => document.body.classList.toggle('sidebar-collapsed'),
+    GROUPS
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else setTimeout(init, 30);
+})();
+
+
+/* --- modules/device-workspace-view.js --- */
+/**
+ * CYBERVPS 3.0 — UNIFIED CAPABILITY-DRIVEN DEVICE WORKSPACE
+ */
+(function () {
+  let currentTab = 'summary';
+
+  function req(path, opts = {}) {
+    if (window.api && typeof window.api.request === 'function') return window.api.request(path, opts);
+    const headers = typeof window.getAuthHeaders === 'function' ? window.getAuthHeaders() : {};
+    return fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...headers, ...(opts.headers || {}) } })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; });
+  }
+
+  function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  const TABS = [
+    { id: 'summary', label: 'Summary', cap: null },
+    { id: 'desktop', label: 'Live Desktop', cap: 'remote_desktop' },
+    { id: 'terminal', label: 'Terminal & SSH', cap: 'terminal' },
+    { id: 'files', label: 'Files', cap: 'file_manager' },
+    { id: 'procs', label: 'Processes & Services', cap: 'process_manager' },
+    { id: 'hardware', label: 'Hardware & Network', cap: 'hardware_monitoring' },
+    { id: 'security', label: 'Security & Logs', cap: 'event_logs' },
+    { id: 'registry', label: 'Registry (Win)', cap: 'registry' },
+    { id: 'backups', label: 'Backups & Automation', cap: 'backup' }
+  ];
+
+  function open(machineId, tab = 'summary') {
+    if (window.appState && machineId) window.appState.selectedMachineId = machineId;
+    currentTab = tab || 'summary';
+    if (typeof window.navigate === 'function') window.navigate('device-workspace');
+  }
+
+  async function mount() {
+    const root = document.getElementById('device-workspace-root');
+    if (!root) return;
+    const machines = (window.appState && window.appState.machines) || [];
+    const selectedId = (window.appState && window.appState.selectedMachineId) || (machines[0] && machines[0].id) || '';
+    const rawM = machines.find(m => m.id === selectedId) || machines[0] || null;
+    const dev = window.CyberCapabilities ? window.CyberCapabilities.normalizeDevice(rawM) : null;
+
+    if (!dev) {
+      root.innerHTML = `<div class="card"><div class="card-body" style="padding:2rem; text-align:center; color:var(--text-muted);">No device selected or enrolled yet. Enroll a host via Installer Center.</div></div>`;
+      return;
+    }
+
+    const scopeColor = dev.install_scope.includes('Administrator') ? '#22d3ee' : '#fbbf24';
+    const staleWarn = dev.stale ? `<span class="badge" style="background:rgba(245,158,11,0.16); color:#fbbf24; font-size:0.7rem;">STALE / ${esc(dev.freshness)}</span>` : `<span class="badge badge-success" style="font-size:0.7rem;">FRESH · ${esc(dev.freshness)}</span>`;
+
+    root.innerHTML = `
+      <div class="card" style="border:1px solid rgba(56,189,248,0.35);">
+        <div class="card-header" style="flex-wrap:wrap; gap:0.75rem;">
+          <div>
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+              <strong style="font-size:1.12rem;">${esc(dev.hostname)}</strong>
+              <span class="badge badge-subtle">${esc(dev.platform.toUpperCase())} · ${esc(dev.distribution)} · ${esc(dev.arch)}</span>
+              <span class="badge" style="border:1px solid ${scopeColor}; color:${scopeColor};">${esc(dev.install_scope)}</span>
+              ${staleWarn}
+            </div>
+            <div style="font-family:var(--font-mono); font-size:0.74rem; color:var(--text-muted); margin-top:4px;">ID: ${esc(dev.id)} · VIP: ${esc(dev.virtual_ip || 'Unassigned')} · Agent: v${esc(dev.agent_version)}</div>
+          </div>
+          <div style="display:flex; gap:0.45rem; align-items:center; flex-wrap:wrap;">
+            <select id="cvps-ws-device-sel" class="form-control" style="font-size:0.8rem; max-width:220px;" onchange="window.CyberDeviceWorkspace.open(this.value, '${esc(currentTab)}')">
+              ${machines.map(m => `<option value="${esc(m.id)}" ${m.id === dev.id ? 'selected' : ''}>${esc(m.friendly_name || m.hostname || m.id)} (${esc(m.status)})</option>`).join('')}
+            </select>
+            <span class="badge badge-cyan">CPU ${dev.cpu_pct !== null ? esc(dev.cpu_pct) + '%' : '—'}</span>
+            <span class="badge badge-violet">RAM ${dev.ram_pct !== null ? esc(dev.ram_pct) + '%' : '—'}</span>
+          </div>
+        </div>
+        <div style="display:flex; gap:0.35rem; flex-wrap:wrap; padding:0.65rem 1.15rem; border-bottom:1px solid var(--border-subtle); background:rgba(2,6,23,0.25);">
+          ${TABS.map(t => {
+            const supported = !t.cap || dev.capabilities[t.cap];
+            const active = currentTab === t.id;
+            return `<button type="button" class="btn ${active ? 'btn-primary' : 'btn-secondary'}" style="font-size:0.75rem; padding:0.32rem 0.65rem; opacity:${supported ? 1 : 0.45};" onclick="window.CyberDeviceWorkspace.switchTab('${esc(dev.id)}', '${t.id}')">${esc(t.label)}${supported ? '' : ' (N/A)'}</button>`;
+          }).join('')}
+        </div>
+        <div class="card-body" id="cvps-ws-tab-body" style="min-height:240px;">Loading workspace tab...</div>
+      </div>
+    `;
+
+    await renderTabBody(dev, currentTab);
+  }
+
+  async function renderTabBody(dev, tab) {
+    const body = document.getElementById('cvps-ws-tab-body');
+    if (!body) return;
+    const def = TABS.find(t => t.id === tab) || TABS[0];
+    if (def.cap && !dev.capabilities[def.cap]) {
+      body.innerHTML = `<div style="padding:1.25rem; border:1px solid rgba(245,158,11,0.35); border-radius:8px; color:#fbbf24;"><strong>Capability Unavailable on ${esc(dev.platform.toUpperCase())}</strong><div style="font-size:0.82rem; margin-top:4px; color:var(--text-secondary);">The module "${esc(def.label)}" requires capability <code>${esc(def.cap)}</code>, which is not supported by this device platform (${esc(dev.distribution)}).</div></div>`;
+      return;
+    }
+
+    if (tab === 'summary') {
+      const capCards = Object.entries(dev.capabilities).map(([k, v]) => `
+        <div style="padding:0.45rem 0.65rem; border:1px solid var(--border-subtle); border-radius:6px; display:flex; justify-content:space-between; font-size:0.76rem;">
+          <span>${esc(k)}</span>
+          <span style="font-weight:700; color:${v ? '#4ade80' : '#94a3b8'};">${v ? 'SUPPORTED' : 'UNSUPPORTED'}</span>
+        </div>
+      `).join('');
+      body.innerHTML = `
+        <div style="font-weight:700; margin-bottom:0.65rem;">Normalized Platform Capabilities (${esc(dev.platform)})</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:0.5rem; margin-bottom:1rem;">${capCards}</div>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+          <button class="btn btn-primary" style="font-size:0.78rem;" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('connectivity')">Open Connection Center</button>
+          <button class="btn btn-secondary" style="font-size:0.78rem;" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('resilience')">Verify Tamper Integrity</button>
+          <button class="btn btn-secondary" style="font-size:0.78rem;" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('copilot')">Ask AI Copilot</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (tab === 'desktop') {
+      body.innerHTML = `<div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center;"><button class="btn btn-primary" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('desktop')">Launch Interactive Remote Desktop</button><button class="btn btn-secondary" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('sessions')">Manage RDP/User Sessions</button></div>`;
+      return;
+    }
+    if (tab === 'terminal') {
+      const shellMode = dev.platform === 'windows' ? 'PowerShell / CMD + SSH' : 'Linux Shell + SSH';
+      body.innerHTML = `<div style="margin-bottom:0.75rem; font-size:0.82rem;">Active Terminal Engine: <strong>${esc(shellMode)}</strong></div><div style="display:flex; gap:0.6rem; flex-wrap:wrap;"><button class="btn btn-primary" onclick="window.openTerminalForMachine && openTerminalForMachine('${esc(dev.id)}')">Open Interactive Web Terminal</button><button class="btn btn-secondary" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('connectivity')">Open Saved SSH Profiles</button><button class="btn btn-secondary" onclick="navigate('jobs')">View Persistent Jobs</button></div>`;
+      return;
+    }
+    if (tab === 'files') {
+      body.innerHTML = `<div style="display:flex; gap:0.6rem; flex-wrap:wrap;"><button class="btn btn-primary" onclick="window.openFileManagerForMachine && openFileManagerForMachine('${esc(dev.id)}')">Open Dual-Pane File Explorer</button></div>`;
+      return;
+    }
+    if (tab === 'procs') {
+      body.innerHTML = `<div style="display:flex; gap:0.6rem; flex-wrap:wrap;"><button class="btn btn-primary" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('processes')">Process Tree</button><button class="btn btn-secondary" onclick="window.openServicesForMachine && openServicesForMachine('${esc(dev.id)}')">OS Services Control</button></div>`;
+      return;
+    }
+    if (tab === 'hardware') {
+      body.innerHTML = `<pre id="cvps-ws-hw-pre" style="font-size:0.76rem; background:rgba(2,6,23,0.5); padding:0.9rem; border-radius:8px; max-height:320px; overflow:auto;">Querying live hardware & connectivity routes...</pre>`;
+      try {
+        const [hw, routes] = await Promise.all([
+          req(`/api/v1/hardware/${encodeURIComponent(dev.id)}/deep`).catch(e => ({ error: e.message })),
+          req(`/api/v1/connectivity/${encodeURIComponent(dev.id)}/routes`).catch(e => ({ error: e.message }))
+        ]);
+        const pre = document.getElementById('cvps-ws-hw-pre');
+        if (pre) pre.textContent = JSON.stringify({ hardware_deep: hw, routes }, null, 2);
+      } catch (_) {}
+      return;
+    }
+    if (tab === 'security') {
+      body.innerHTML = `<div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.75rem;"><button class="btn btn-primary" style="font-size:0.78rem;" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('security')">Security Center</button><button class="btn btn-secondary" style="font-size:0.78rem;" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('eventviewer')">${dev.platform === 'windows' ? 'Windows Event Viewer' : 'Linux Syslog / Journald'}</button></div><pre id="cvps-ws-sec-pre" style="font-size:0.76rem; background:rgba(2,6,23,0.5); padding:0.9rem; border-radius:8px; max-height:280px; overflow:auto;">Querying agent resilience...</pre>`;
+      try {
+        const res = await req(`/api/v1/resilience/${encodeURIComponent(dev.id)}/status`).catch(e => ({ error: e.message }));
+        const pre = document.getElementById('cvps-ws-sec-pre');
+        if (pre) pre.textContent = JSON.stringify(res, null, 2);
+      } catch (_) {}
+      return;
+    }
+    if (tab === 'registry') {
+      body.innerHTML = `<button class="btn btn-primary" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('registry')">Open Protected Windows Registry Browser</button>`;
+      return;
+    }
+    if (tab === 'backups') {
+      body.innerHTML = `<div style="display:flex; gap:0.6rem; flex-wrap:wrap;"><button class="btn btn-primary" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('backups')">Manage Backups & Restore Points</button><button class="btn btn-secondary" onclick="window.appState.selectedMachineId='${esc(dev.id)}'; navigate('automation')">Manage Scheduled Automation</button></div>`;
+    }
+  }
+
+  window.CyberDeviceWorkspace = {
+    open,
+    mount,
+    switchTab(machineId, tab) {
+      currentTab = tab;
+      mount();
+    }
+  };
+})();
+
+
+/* --- modules/dashboard-3-ops.js --- */
+/**
+ * CYBERVPS 3.0 — INSTALLER CENTER, JOBS CENTER, OVERVIEW WIDGETS & FLEET FILTERS
+ */
+(function () {
+  function req(path, opts = {}) {
+    if (window.api && typeof window.api.request === 'function') return window.api.request(path, opts);
+    const headers = typeof window.getAuthHeaders === 'function' ? window.getAuthHeaders() : {};
+    return fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...headers, ...(opts.headers || {}) } })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; });
+  }
+  function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  let fleetFilters = { q: '', os: 'all', status: 'all' };
+
+  async function mountInstallerCenter() {
+    const root = document.getElementById('installer-view-root');
+    if (!root) return;
+    if (!root.dataset.init) {
+      root.dataset.init = '1';
+      root.innerHTML = `
+        <div class="card" style="border:1px solid rgba(56,189,248,0.35);">
+          <div class="card-header" style="flex-wrap:wrap; gap:0.75rem;">
+            <div>
+              <div class="card-title">📦 CyberVPS 3.0 Installer &amp; Release Center <span class="badge badge-cyan" style="font-size:0.7rem;">EXE · MSI · PS1 · Linux</span></div>
+              <div class="card-desc">Zero permanent secrets embedded. Issue 1-time CVPS-XXXX-XXXX codes or short-lived dashboard activation packages.</div>
+            </div>
+            <button class="btn btn-secondary" onclick="window.Cyber3Ops.mountInstallerCenter()">↻ Refresh Releases</button>
+          </div>
+          <div class="card-body">
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.85rem; padding:0.75rem; border:1px solid var(--border-subtle); border-radius:8px;">
+              <input id="c3-inst-org" class="form-control" value="default" placeholder="Org ID" style="max-width:120px; font-size:0.78rem;" />
+              <input id="c3-inst-grp" class="form-control" value="production" placeholder="Device Group" style="max-width:140px; font-size:0.78rem;" />
+              <select id="c3-inst-scope" class="form-control" style="max-width:170px; font-size:0.78rem;">
+                <option value="auto">Scope: Auto (Standard First)</option>
+                <option value="user">Scope: Per-User (No UAC)</option>
+                <option value="machine">Scope: Machine (Admin)</option>
+              </select>
+              <select id="c3-inst-arch" class="form-control" style="max-width:95px; font-size:0.78rem;">
+                <option value="x64">x64</option>
+                <option value="arm64">ARM64</option>
+              </select>
+              <button class="btn btn-primary" style="font-size:0.78rem;" onclick="window.Cyber3Ops.mintCode()">🎟️ Mint 1-Time Code</button>
+              <button class="btn btn-secondary" style="font-size:0.78rem;" onclick="window.Cyber3Ops.generatePkg()">⚡ Generate Preconfigured Package</button>
+            </div>
+            <div id="c3-inst-artifacts" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:0.65rem; margin-bottom:1rem;"></div>
+            <pre id="c3-inst-pre" style="font-size:0.76rem; background:rgba(2,6,23,0.55); padding:0.9rem; border-radius:8px; max-height:300px; overflow:auto;">Loading installer manifest...</pre>
+          </div>
+        </div>
+      `;
+    }
+    const artEl = document.getElementById('c3-inst-artifacts');
+    const preEl = document.getElementById('c3-inst-pre');
+    try {
+      const [rel, st, codes] = await Promise.all([
+        req('/api/v1/installer/releases').catch(e => ({ error: e.message })),
+        req('/api/v1/installer/status').catch(e => ({ error: e.message })),
+        req('/api/v1/installer/codes').catch(() => ({ codes: [] }))
+      ]);
+      const arts = (rel.release && rel.release.artifacts) || [];
+      if (artEl) {
+        artEl.innerHTML = arts.length ? arts.map(a => `
+          <div class="card" style="padding:0.7rem; border:1px solid var(--border-subtle);">
+            <div style="font-weight:700; font-size:0.84rem;">${esc(a.filename)}</div>
+            <div style="font-size:0.72rem; color:var(--text-muted); margin:0.2rem 0;">${esc(a.target_mode)} · ${Math.round((a.size_bytes || 0) / 1024)} KB · Sig: <strong style="color:${a.authenticode_status === 'Valid' ? '#4ade80' : '#fbbf24'};">${esc(a.authenticode_status)}</strong></div>
+            <div style="font-family:var(--font-mono); font-size:0.66rem; word-break:break-all; color:var(--accent-cyan);">SHA256: ${esc((a.sha256 || '').slice(0, 24))}...</div>
+          </div>
+        `).join('') : '<div style="color:var(--text-muted); font-size:0.8rem;">No local dist/windows artifacts built yet. Run build-windows-installers.ps1 on Windows.</div>';
+      }
+      if (preEl) preEl.textContent = JSON.stringify({ deployed_devices: st.devices || [], recent_install_runs: st.installations || [], activation_codes: codes.codes || [] }, null, 2);
+    } catch (err) {
+      if (preEl) preEl.textContent = err.message;
+    }
+  }
+
+  async function mountJobsCenter() {
+    const root = document.getElementById('jobs-view-root');
+    if (!root) return;
+    if (!root.dataset.init) {
+      root.dataset.init = '1';
+      root.innerHTML = `
+        <div class="card" style="border:1px solid rgba(139,92,246,0.35);">
+          <div class="card-header">
+            <div>
+              <div class="card-title">⚙️ Unified Jobs &amp; Background Operations Center</div>
+              <div class="card-desc">Persistent idempotent jobs &amp; background installations — safe to reattach across disconnects without duplicate runs.</div>
+            </div>
+            <button class="btn btn-secondary" onclick="window.Cyber3Ops.mountJobsCenter()">↻ Refresh Jobs</button>
+          </div>
+          <div class="card-body">
+            <pre id="c3-jobs-pre" style="font-size:0.77rem; background:rgba(2,6,23,0.55); padding:1rem; border-radius:8px; max-height:440px; overflow:auto;">Loading background jobs...</pre>
+          </div>
+        </div>
+      `;
+    }
+    const pre = document.getElementById('c3-jobs-pre');
+    try {
+      const [jobs, inst] = await Promise.all([
+        req('/api/v1/jobs').catch(e => ({ error: e.message })),
+        req('/api/v1/installer/status').catch(e => ({ error: e.message }))
+      ]);
+      if (pre) pre.textContent = JSON.stringify({ persistent_jobs: jobs.jobs || [], installer_transactions: inst.installations || [] }, null, 2);
+    } catch (err) {
+      if (pre) pre.textContent = err.message;
+    }
+  }
+
+  function injectFleetFilterBar() {
+    const machCard = document.querySelector('#view-machines .card');
+    if (!machCard || document.getElementById('c3-fleet-filter-bar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'c3-fleet-filter-bar';
+    bar.style.cssText = 'display:flex; gap:0.5rem; flex-wrap:wrap; padding:0.75rem 1.25rem; border-bottom:1px solid var(--border-subtle); background:rgba(15,23,42,0.35); align-items:center;';
+    bar.innerHTML = `
+      <input id="c3-flt-q" class="form-control" placeholder="Search hostname, ID, IP..." style="max-width:220px; font-size:0.78rem;" oninput="window.Cyber3Ops.applyFleetFilter()" />
+      <select id="c3-flt-os" class="form-control" style="max-width:140px; font-size:0.78rem;" onchange="window.Cyber3Ops.applyFleetFilter()">
+        <option value="all">OS: All</option>
+        <option value="windows">Windows</option>
+        <option value="linux">Linux</option>
+      </select>
+      <select id="c3-flt-st" class="form-control" style="max-width:140px; font-size:0.78rem;" onchange="window.Cyber3Ops.applyFleetFilter()">
+        <option value="all">Status: All</option>
+        <option value="online">Online</option>
+        <option value="offline">Offline</option>
+      </select>
+      <button type="button" class="btn btn-secondary" style="font-size:0.74rem;" onclick="window.Cyber3Ops.exportCsv()">⬇ Export CSV</button>
+    `;
+    const tableWrap = machCard.querySelector('.table-container');
+    if (tableWrap) machCard.insertBefore(bar, tableWrap);
+  }
+
+  function applyFleetFilter() {
+    fleetFilters.q = (document.getElementById('c3-flt-q')?.value || '').trim().toLowerCase();
+    fleetFilters.os = document.getElementById('c3-flt-os')?.value || 'all';
+    fleetFilters.status = document.getElementById('c3-flt-st')?.value || 'all';
+
+    const tbody = document.getElementById('machines-table-body');
+    if (!tbody) return;
+    Array.from(tbody.querySelectorAll('tr')).forEach((tr) => {
+      const txt = tr.textContent.toLowerCase();
+      const matchQ = !fleetFilters.q || txt.includes(fleetFilters.q);
+      const matchOs = fleetFilters.os === 'all' || txt.includes(fleetFilters.os);
+      const matchSt = fleetFilters.status === 'all' || (fleetFilters.status === 'online' ? txt.includes('online') : !txt.includes('online'));
+      tr.style.display = (matchQ && matchOs && matchSt) ? '' : 'none';
+    });
+  }
+
+  function injectOverviewStrip() {
+    const ov = document.getElementById('view-overview');
+    if (!ov || document.getElementById('c3-overview-strip')) return;
+    const strip = document.createElement('div');
+    strip.id = 'c3-overview-strip';
+    strip.className = 'card';
+    strip.style.cssText = 'margin-bottom:1rem; border:1px solid rgba(56,189,248,0.28);';
+    strip.innerHTML = `
+      <div class="card-header" style="padding:0.75rem 1.15rem; flex-wrap:wrap; gap:0.5rem;">
+        <div>
+          <div class="card-title" style="font-size:0.98rem;">🧭 CyberVPS 3.0 Fleet Breakdown <span class="badge badge-cyan" style="font-size:0.68rem;">Windows + Linux Command Center</span></div>
+        </div>
+        <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="window.CyberDeviceWorkspace && window.CyberDeviceWorkspace.open()">Open Device Workspace</button>
+          <button type="button" class="btn btn-secondary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="navigate('installer')">Installer Center</button>
+          <button type="button" class="btn btn-secondary" style="font-size:0.74rem; padding:0.28rem 0.65rem;" onclick="navigate('jobs')">Jobs Center</button>
+        </div>
+      </div>
+      <div class="card-body" id="c3-ov-metrics" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:0.65rem; padding:0.85rem 1.15rem;"></div>
+    `;
+    ov.insertBefore(strip, ov.firstChild);
+    setInterval(refreshOverviewStrip, 3500);
+    setTimeout(refreshOverviewStrip, 400);
+  }
+
+  function refreshOverviewStrip() {
+    const box = document.getElementById('c3-ov-metrics');
+    if (!box) return;
+    const raw = (window.appState && window.appState.machines) || [];
+    const norm = window.CyberCapabilities ? raw.map(window.CyberCapabilities.normalizeDevice).filter(Boolean) : [];
+    const winCount = norm.filter(d => d.platform === 'windows').length;
+    const linCount = norm.filter(d => d.platform === 'linux').length;
+    const online = norm.filter(d => d.status === 'online').length;
+    const stale = norm.filter(d => d.status === 'online' && d.stale).length;
+    box.innerHTML = `
+      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">ONLINE / TOTAL</div><div style="font-size:1.15rem; font-weight:700; color:#4ade80;">${online} / ${norm.length}</div></div>
+      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">WINDOWS HOSTS</div><div style="font-size:1.15rem; font-weight:700; color:#38bdf8;">${winCount}</div></div>
+      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">LINUX HOSTS</div><div style="font-size:1.15rem; font-weight:700; color:#a78bfa;">${linCount}</div></div>
+      <div style="padding:0.55rem; background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:8px;"><div style="font-size:0.7rem; color:var(--text-muted);">STALE HEARTBEATS</div><div style="font-size:1.15rem; font-weight:700; color:${stale ? '#fbbf24' : '#94a3b8'};">${stale}</div></div>
+    `;
+  }
+
+  window.Cyber3Ops = {
+    mountInstallerCenter,
+    mountJobsCenter,
+    applyFleetFilter,
+    filterStatus(st) {
+      const sel = document.getElementById('c3-flt-st');
+      if (sel) { sel.value = st; applyFleetFilter(); }
+    },
+    async mintCode() {
+      const org_id = document.getElementById('c3-inst-org')?.value.trim() || 'default';
+      const device_group = document.getElementById('c3-inst-grp')?.value.trim() || 'default';
+      const scope_policy = document.getElementById('c3-inst-scope')?.value || 'auto';
+      const res = await req('/api/v1/installer/codes', { method: 'POST', body: JSON.stringify({ org_id, device_group, scope_policy }) });
+      document.getElementById('c3-inst-pre').textContent = JSON.stringify(res, null, 2);
+    },
+    async generatePkg() {
+      const org_id = document.getElementById('c3-inst-org')?.value.trim() || 'default';
+      const device_group = document.getElementById('c3-inst-grp')?.value.trim() || 'default';
+      const preferred_scope = document.getElementById('c3-inst-scope')?.value || 'auto';
+      const arch = document.getElementById('c3-inst-arch')?.value || 'x64';
+      const res = await req('/api/v1/installer/generate', { method: 'POST', body: JSON.stringify({ org_id, device_group, preferred_scope, arch }) });
+      document.getElementById('c3-inst-pre').textContent = JSON.stringify(res.installer, null, 2);
+    },
+    exportCsv() {
+      const machines = (window.appState && window.appState.machines) || [];
+      const rows = [['id', 'hostname', 'os', 'arch', 'status', 'virtual_ip', 'last_seen'].join(',')];
+      machines.forEach(m => rows.push([m.id, m.hostname, m.os, m.arch, m.status, m.virtual_ip || '', m.last_seen || ''].map(x => `"${String(x || '').replace(/"/g, '""')}"`).join(',')));
+      const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `cybervps-fleet-${Date.now()}.csv`;
+      a.click();
+    },
+    init() {
+      injectOverviewStrip();
+      injectFleetFilterBar();
+    }
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => window.Cyber3Ops.init());
+  else setTimeout(() => window.Cyber3Ops.init(), 45);
 })();
 
 
