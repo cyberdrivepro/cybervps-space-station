@@ -184,7 +184,7 @@
       else p.classList.remove('pinned');
     });
     if (!favs.length) { favBox.innerHTML = ''; return; }
-    favBox.innerHTML = `<div style="padding:0.25rem 0.85rem; font-size:0.65rem; font-weight:700; color:#fbbf24;">★ PINNED</div><div style="display:flex; gap:0.24rem; flex-wrap:wrap; padding:0.12rem 0.75rem 0.35rem;">${favs.slice(0, 6).map(r => `<button type="button" class="btn btn-secondary" style="font-size:0.65rem; padding:0.14rem 0.4rem;" onclick="navigate('${r}')">${r}</button>`).join('')}</div>`;
+    favBox.innerHTML = `<div style="padding:0.2rem 0.75rem; font-size:0.64rem; font-weight:700; color:#fbbf24;">★ PINNED</div><div style="display:flex; gap:0.2rem; flex-wrap:wrap; padding:0.1rem 0.65rem 0.3rem;">${favs.slice(0, 6).map(r => `<button type="button" class="btn btn-secondary" style="font-size:0.62rem; padding:0.12rem 0.34rem;" onclick="navigate('${r}')">${r}</button>`).join('')}</div>`;
   }
 
   function toggleFavorite(routeId) {
@@ -203,22 +203,22 @@
     btnCmd.id = 'cvps-cmd-trigger';
     btnCmd.className = 'btn btn-secondary';
     btnCmd.title = 'Global Command Palette (Ctrl+K)';
-    btnCmd.style.cssText = 'font-size:0.74rem; padding:0.3rem 0.55rem; border-color:rgba(56,189,248,0.35);';
-    btnCmd.innerHTML = '🔍 Search <kbd style="font-size:0.62rem; opacity:0.8; margin-left:3px;">Ctrl+K</kbd>';
+    btnCmd.style.cssText = 'font-size:0.72rem; padding:0.26rem 0.48rem; border-color:rgba(56,189,248,0.35);';
+    btnCmd.innerHTML = '🔍 <kbd style="font-size:0.62rem; opacity:0.85;">Ctrl+K</kbd>';
     btnCmd.onclick = () => openCommandPalette();
 
     const selDen = document.createElement('select');
     selDen.id = 'cvps-density-select';
     selDen.className = 'form-control';
     selDen.title = 'Dashboard Density';
-    selDen.style.cssText = 'width:auto; font-size:0.72rem; padding:0.24rem 0.4rem;';
+    selDen.style.cssText = 'width:auto; font-size:0.7rem; padding:0.2rem 0.35rem;';
     selDen.innerHTML = '<option value="balanced">Balanced</option><option value="compact">Compact</option><option value="spacious">Spacious</option>';
     selDen.onchange = () => applyDensity(selDen.value);
 
     const freshPill = document.createElement('span');
     freshPill.id = 'cvps-freshness-pill';
     freshPill.className = 'badge badge-subtle';
-    freshPill.style.cssText = 'font-size:0.68rem; white-space:nowrap;';
+    freshPill.style.cssText = 'font-size:0.66rem; padding:0.18rem 0.42rem; white-space:nowrap;';
     freshPill.textContent = 'Syncing...';
 
     hdrRight.insertBefore(freshPill, hdrRight.firstChild);
@@ -230,7 +230,7 @@
       const machines = (window.appState && window.appState.machines) || [];
       const online = machines.filter(m => m.status === 'online').length;
       const el = document.getElementById('cvps-freshness-pill');
-      if (el) el.textContent = `${online}/${machines.length} Online · ${new Date().toLocaleTimeString()}`;
+      if (el) el.textContent = `${online}/${machines.length} Online`;
     }, 3000);
   }
 

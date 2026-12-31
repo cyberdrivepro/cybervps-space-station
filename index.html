@@ -247,7 +247,7 @@
 
     /* Header */
     header {
-      min-height: 54px;
+      min-height: 52px;
       height: auto;
       background-color: var(--bg-subtle);
       border-bottom: 1px solid var(--border-subtle);
@@ -255,14 +255,14 @@
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 0.45rem 0.75rem;
-      padding: 0.45rem 1.25rem;
+      gap: 0.4rem 0.6rem;
+      padding: 0.4rem 1rem;
       position: sticky;
       top: 0;
       z-index: 40;
       flex-shrink: 0;
     }
-    .header-left { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
+    .header-left { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
     .mobile-menu-btn {
       display: none;
       background: none;
@@ -271,12 +271,15 @@
       cursor: pointer;
       padding: 0.35rem;
     }
-    .breadcrumbs { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap; }
+    .breadcrumbs { display: flex; align-items: center; gap: 0.35rem; font-size: 0.76rem; color: var(--text-muted); white-space: nowrap; }
     .breadcrumbs strong { color: var(--text-primary); font-weight: 600; }
+    @media (max-width: 1420px) {
+      .breadcrumbs > span { display: none; }
+    }
     
-    .header-right { display: flex; align-items: center; gap: 0.38rem; flex-wrap: wrap; max-width: 100%; }
-    .header-right .btn { padding: 0.34rem 0.62rem; font-size: 0.75rem; gap: 0.35rem; white-space: nowrap; }
-    .header-right .btn-icon { padding: 0.34rem 0.45rem; }
+    .header-right { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; max-width: 100%; }
+    .header-right .btn { padding: 0.28rem 0.5rem; font-size: 0.72rem; gap: 0.28rem; white-space: nowrap; }
+    .header-right .btn-icon { padding: 0.28rem 0.4rem; }
 
     /* Buttons & Controls */
     .btn {
@@ -1128,9 +1131,9 @@
       </div>
 
       <div class="header-right">
-        <div id="ultra-radar-hud" style="display:inline-flex; align-items:center; gap:0.5rem; margin-right:0.25rem;">
-          <span id="hud-latency-pill" title="Control Plane Ping Latency" style="display:inline-flex; align-items:center; gap:4px; font-size:0.75rem; font-weight:600; padding:4px 10px; border-radius:12px; background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); color:var(--status-online);"><span style="width:6px; height:6px; border-radius:50%; background:#10b981; box-shadow:0 0 6px #10b981;"></span><span id="hud-latency-val">1ms</span></span>
-          <a id="hud-metrics-pill" href="#" onclick="openMetricsStream(event)" title="Prometheus OpenMetrics Stream" style="display:inline-flex; align-items:center; gap:4px; font-size:0.75rem; font-weight:600; padding:4px 10px; border-radius:12px; background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.3); color:#c084fc; text-decoration:none;"><span style="width:6px; height:6px; border-radius:50%; background:#a855f7; box-shadow:0 0 6px #a855f7;"></span><span>Metrics</span></a>
+        <div id="ultra-radar-hud" style="display:inline-flex; align-items:center; gap:0.3rem;">
+          <span id="hud-latency-pill" title="Control Plane Ping Latency" style="display:inline-flex; align-items:center; gap:4px; font-size:0.7rem; font-weight:600; padding:3px 7px; border-radius:10px; background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); color:var(--status-online); white-space:nowrap;"><span style="width:6px; height:6px; border-radius:50%; background:#10b981; box-shadow:0 0 6px #10b981;"></span><span id="hud-latency-val">1ms</span></span>
+          <a id="hud-metrics-pill" href="#" onclick="openMetricsStream(event)" title="Prometheus OpenMetrics Stream" style="display:inline-flex; align-items:center; gap:4px; font-size:0.7rem; font-weight:600; padding:3px 7px; border-radius:10px; background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.3); color:#c084fc; text-decoration:none; white-space:nowrap;"><span style="width:6px; height:6px; border-radius:50%; background:#a855f7; box-shadow:0 0 6px #a855f7;"></span><span>Metrics</span></a>
         </div>
         <button class="btn btn-secondary" id="btn-quick-cf-mesh" onclick="openCloudflareMeshModal()" title="Direct Cloudflare Mesh & Tunnel Connection" style="display:inline-flex; align-items:center; gap:0.4rem; border-color:rgba(0,240,255,0.4); color:var(--accent-cyan); background:rgba(0,240,255,0.08);">
           <span class="status-indicator online" style="background:#00f0ff; width:8px; height:8px; box-shadow:0 0 8px #00f0ff;"></span>
@@ -14298,7 +14301,7 @@
         const streamUrl = savedAdminToken
           ? `${base}/api/v1/telemetry/stream?session_token=${encodeURIComponent(savedAdminToken)}`
           : `${base}/api/v1/telemetry/stream?pairing_key=${encodeURIComponent(effectivePairKey)}`;
-        const es = new EventSource(streamUrl, { withCredentials: true });
+        const es = new EventSource(streamUrl);
         appState.telemetrySource = es;
 
         es.onmessage = (e) => {
@@ -25453,7 +25456,7 @@ if (typeof module !== 'undefined' && module.exports) {
       else p.classList.remove('pinned');
     });
     if (!favs.length) { favBox.innerHTML = ''; return; }
-    favBox.innerHTML = `<div style="padding:0.25rem 0.85rem; font-size:0.65rem; font-weight:700; color:#fbbf24;">★ PINNED</div><div style="display:flex; gap:0.24rem; flex-wrap:wrap; padding:0.12rem 0.75rem 0.35rem;">${favs.slice(0, 6).map(r => `<button type="button" class="btn btn-secondary" style="font-size:0.65rem; padding:0.14rem 0.4rem;" onclick="navigate('${r}')">${r}</button>`).join('')}</div>`;
+    favBox.innerHTML = `<div style="padding:0.2rem 0.75rem; font-size:0.64rem; font-weight:700; color:#fbbf24;">★ PINNED</div><div style="display:flex; gap:0.2rem; flex-wrap:wrap; padding:0.1rem 0.65rem 0.3rem;">${favs.slice(0, 6).map(r => `<button type="button" class="btn btn-secondary" style="font-size:0.62rem; padding:0.12rem 0.34rem;" onclick="navigate('${r}')">${r}</button>`).join('')}</div>`;
   }
 
   function toggleFavorite(routeId) {
@@ -25472,22 +25475,22 @@ if (typeof module !== 'undefined' && module.exports) {
     btnCmd.id = 'cvps-cmd-trigger';
     btnCmd.className = 'btn btn-secondary';
     btnCmd.title = 'Global Command Palette (Ctrl+K)';
-    btnCmd.style.cssText = 'font-size:0.74rem; padding:0.3rem 0.55rem; border-color:rgba(56,189,248,0.35);';
-    btnCmd.innerHTML = '🔍 Search <kbd style="font-size:0.62rem; opacity:0.8; margin-left:3px;">Ctrl+K</kbd>';
+    btnCmd.style.cssText = 'font-size:0.72rem; padding:0.26rem 0.48rem; border-color:rgba(56,189,248,0.35);';
+    btnCmd.innerHTML = '🔍 <kbd style="font-size:0.62rem; opacity:0.85;">Ctrl+K</kbd>';
     btnCmd.onclick = () => openCommandPalette();
 
     const selDen = document.createElement('select');
     selDen.id = 'cvps-density-select';
     selDen.className = 'form-control';
     selDen.title = 'Dashboard Density';
-    selDen.style.cssText = 'width:auto; font-size:0.72rem; padding:0.24rem 0.4rem;';
+    selDen.style.cssText = 'width:auto; font-size:0.7rem; padding:0.2rem 0.35rem;';
     selDen.innerHTML = '<option value="balanced">Balanced</option><option value="compact">Compact</option><option value="spacious">Spacious</option>';
     selDen.onchange = () => applyDensity(selDen.value);
 
     const freshPill = document.createElement('span');
     freshPill.id = 'cvps-freshness-pill';
     freshPill.className = 'badge badge-subtle';
-    freshPill.style.cssText = 'font-size:0.68rem; white-space:nowrap;';
+    freshPill.style.cssText = 'font-size:0.66rem; padding:0.18rem 0.42rem; white-space:nowrap;';
     freshPill.textContent = 'Syncing...';
 
     hdrRight.insertBefore(freshPill, hdrRight.firstChild);
@@ -25499,7 +25502,7 @@ if (typeof module !== 'undefined' && module.exports) {
       const machines = (window.appState && window.appState.machines) || [];
       const online = machines.filter(m => m.status === 'online').length;
       const el = document.getElementById('cvps-freshness-pill');
-      if (el) el.textContent = `${online}/${machines.length} Online · ${new Date().toLocaleTimeString()}`;
+      if (el) el.textContent = `${online}/${machines.length} Online`;
     }, 3000);
   }
 

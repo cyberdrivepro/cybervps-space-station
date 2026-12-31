@@ -5683,12 +5683,16 @@ server.on('request', async (req, res) => {
 
   // 3B. REAL-TIME 2-SECOND TELEMETRY FAN-OUT STREAM (SSE)
   if (pathname === '/api/v1/telemetry/stream' && method === 'GET') {
-    res.writeHead(200, {
+    const sseHeaders = {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*'
-    });
+      'Access-Control-Allow-Origin': req.headers['origin'] || '*'
+    };
+    if (req.headers['origin']) {
+      sseHeaders['Access-Control-Allow-Credentials'] = 'true';
+    }
+    res.writeHead(200, sseHeaders);
     res.write('retry: 2000\n\n');
     db.telemetrySubscribers.add(res);
     req.on('close', () => { db.telemetrySubscribers.delete(res); });
