@@ -142,12 +142,20 @@
       height: 100vh;
       height: 100dvh;
       max-height: 100dvh;
-      overflow-y: auto;
-      overflow-x: hidden;
+      overflow: hidden;
       position: relative;
       z-index: 50;
       transition: width var(--transition), transform var(--transition);
     }
+    #cvps-nav-scroll {
+      flex: 1 1 0%;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    #cvps-nav-scroll::-webkit-scrollbar { width: 5px; }
+    #cvps-nav-scroll::-webkit-scrollbar-track { background: transparent; }
+    #cvps-nav-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 999px; }
 
     .brand {
       padding: 1.25rem 1.5rem;
@@ -239,7 +247,7 @@
 
     /* Header */
     header {
-      min-height: var(--header-height);
+      min-height: 54px;
       height: auto;
       background-color: var(--bg-subtle);
       border-bottom: 1px solid var(--border-subtle);
@@ -247,26 +255,28 @@
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 0.5rem 1rem;
-      padding: 0.55rem 1.5rem;
+      gap: 0.45rem 0.75rem;
+      padding: 0.45rem 1.25rem;
       position: sticky;
       top: 0;
       z-index: 40;
       flex-shrink: 0;
     }
-    .header-left { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+    .header-left { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
     .mobile-menu-btn {
       display: none;
       background: none;
       border: none;
       color: var(--text-primary);
       cursor: pointer;
-      padding: 0.4rem;
+      padding: 0.35rem;
     }
-    .breadcrumbs { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text-muted); }
+    .breadcrumbs { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap; }
     .breadcrumbs strong { color: var(--text-primary); font-weight: 600; }
     
-    .header-right { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; max-width: 100%; }
+    .header-right { display: flex; align-items: center; gap: 0.38rem; flex-wrap: wrap; max-width: 100%; }
+    .header-right .btn { padding: 0.34rem 0.62rem; font-size: 0.75rem; gap: 0.35rem; white-space: nowrap; }
+    .header-right .btn-icon { padding: 0.34rem 0.45rem; }
 
     /* Buttons & Controls */
     .btn {
@@ -355,12 +365,18 @@
     }
 
     /* KPI Grid */
-    .kpi-grid {
+    .kpi-grid, .kpi-5-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
-      gap: 1rem;
-      margin-bottom: 1.5rem;
+      grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+      gap: 0.9rem;
+      margin-bottom: 1.25rem;
     }
+    @media (min-width: 1120px) {
+      .kpi-5-grid {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }
+    }
+    #overview-audit-table td:first-child { white-space: nowrap; }
     .kpi-card {
       background: var(--bg-surface);
       border: 1px solid var(--border-subtle);
@@ -1157,7 +1173,7 @@
         </div>
 
         <!-- Flagship 5-Card Real-Time Operations KPI Grid -->
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:0.9rem; margin-bottom:1.25rem;">
+        <div class="kpi-5-grid">
           <div class="kpi-card" style="cursor:pointer;" onclick="navigate('machines')">
             <span class="kpi-label">TOTAL DEVICES</span>
             <span class="kpi-value" id="kpi-machines">0</span>
@@ -6597,7 +6613,11 @@
           return;
         }
 
-        const healthCheck = await apiRequest('/health', { timeout: 15000 });
+        let healthCheck = await apiRequest('/health', { timeout: 15000 });
+        if (!healthCheck.ok) {
+          await new Promise(r => setTimeout(r, 450));
+          healthCheck = await apiRequest('/health', { timeout: 15000 });
+        }
 
         if (statusEndpoint) statusEndpoint.innerText = activeBase || appConfig.serverUrl || '';
         checkLoopbackBanner();
@@ -6823,7 +6843,7 @@
       if (winCmdEl) {
         if (!baseCmdUrl) {
           winCmdEl.innerText = `& ([scriptblock]::Create(((Invoke-RestMethod '${cmdOriginLabel}/install.ps1').TrimStart([char]65279))))`;
-        } else if (!winCmdEl.innerText.includes('ticket=') && !winCmdEl.dataset.minting) {
+        } else if (!winCmdEl.innerText.includes('ticket=') && !winCmdEl.dataset.minting && !winCmdEl.dataset.attempted) {
           mintOneClickWindowsInstaller();
         }
       }
@@ -14273,9 +14293,11 @@
         const base = getActiveBaseUrl();
         if (!base && isStaticHost) return;
         const savedAdminToken = (typeof appState !== 'undefined' && appState.adminAuth?.token) || localStorage.getItem('cvps_admin_token');
+        const effectivePairKey = (typeof appConfig !== 'undefined' && appConfig.pairingKey) || localStorage.getItem('cvps_pairing_key') || '';
+        if (!savedAdminToken && !effectivePairKey) return;
         const streamUrl = savedAdminToken
           ? `${base}/api/v1/telemetry/stream?session_token=${encodeURIComponent(savedAdminToken)}`
-          : `${base}/api/v1/telemetry/stream`;
+          : `${base}/api/v1/telemetry/stream?pairing_key=${encodeURIComponent(effectivePairKey)}`;
         const es = new EventSource(streamUrl, { withCredentials: true });
         appState.telemetrySource = es;
 
@@ -14305,8 +14327,12 @@
           } catch (_) {}
         };
 
+        let sseFailCount = 0;
         es.onerror = () => {
-          // EventSource will auto-reconnect
+          sseFailCount++;
+          if (sseFailCount >= 3 || appState.authRequired) {
+            try { es.close(); } catch (_) {}
+          }
         };
       } catch (err) {
         console.warn('Telemetry SSE connection failed:', err);
@@ -17248,6 +17274,7 @@
         return null;
       }
       winCmdEl.dataset.minting = 'true';
+      winCmdEl.dataset.attempted = '1';
       const badge = document.getElementById('win-ticket-badge');
       if (badge) badge.innerText = 'Minting Ticket...';
 
@@ -25327,6 +25354,9 @@ if (typeof module !== 'undefined' && module.exports) {
     const oldSection = sidebar.querySelector('.nav-section');
     if (oldSection) oldSection.style.display = 'none';
 
+    const scrollWrap = document.createElement('div');
+    scrollWrap.id = 'cvps-nav-scroll';
+
     const filterWrap = document.createElement('div');
     filterWrap.id = 'cvps-nav-filter-wrap';
     filterWrap.style.cssText = 'padding:0.45rem 0.85rem 0.35rem; display:flex; gap:0.35rem; align-items:center;';
@@ -25334,11 +25364,9 @@ if (typeof module !== 'undefined' && module.exports) {
       <input id="cvps-nav-filter" class="form-control" placeholder="Filter nav (Ctrl+K)..." style="font-size:0.75rem; padding:0.3rem 0.55rem; flex:1;" />
       <button type="button" class="btn btn-secondary" style="padding:0.28rem 0.5rem; font-size:0.72rem;" title="Collapse Sidebar" onclick="window.CyberShell.toggleRail()">⇔</button>
     `;
-    sidebar.insertBefore(filterWrap, origList);
 
     const favContainer = document.createElement('div');
     favContainer.id = 'cvps-fav-group';
-    sidebar.insertBefore(favContainer, origList);
 
     const collapsedState = getSavedJson('cvps_nav_groups', {});
     const container = document.createElement('div');
@@ -25393,7 +25421,10 @@ if (typeof module !== 'undefined' && module.exports) {
     if (remainingLis.length > 0) {
       remainingLis.forEach(li => container.appendChild(li));
     }
-    origList.replaceWith(container);
+    scrollWrap.appendChild(filterWrap);
+    scrollWrap.appendChild(favContainer);
+    scrollWrap.appendChild(container);
+    origList.replaceWith(scrollWrap);
 
     renderFavorites();
 
@@ -25422,7 +25453,7 @@ if (typeof module !== 'undefined' && module.exports) {
       else p.classList.remove('pinned');
     });
     if (!favs.length) { favBox.innerHTML = ''; return; }
-    favBox.innerHTML = `<div style="padding:0.25rem 0.95rem; font-size:0.65rem; font-weight:700; color:#fbbf24;">★ PINNED</div><div style="display:flex; gap:0.3rem; flex-wrap:wrap; padding:0.15rem 0.85rem 0.4rem;">${favs.slice(0, 6).map(r => `<button type="button" class="btn btn-secondary" style="font-size:0.68rem; padding:0.18rem 0.48rem;" onclick="navigate('${r}')">${r}</button>`).join('')}</div>`;
+    favBox.innerHTML = `<div style="padding:0.25rem 0.85rem; font-size:0.65rem; font-weight:700; color:#fbbf24;">★ PINNED</div><div style="display:flex; gap:0.24rem; flex-wrap:wrap; padding:0.12rem 0.75rem 0.35rem;">${favs.slice(0, 6).map(r => `<button type="button" class="btn btn-secondary" style="font-size:0.65rem; padding:0.14rem 0.4rem;" onclick="navigate('${r}')">${r}</button>`).join('')}</div>`;
   }
 
   function toggleFavorite(routeId) {
@@ -25441,22 +25472,22 @@ if (typeof module !== 'undefined' && module.exports) {
     btnCmd.id = 'cvps-cmd-trigger';
     btnCmd.className = 'btn btn-secondary';
     btnCmd.title = 'Global Command Palette (Ctrl+K)';
-    btnCmd.style.cssText = 'font-size:0.76rem; padding:0.34rem 0.65rem; border-color:rgba(56,189,248,0.35);';
-    btnCmd.innerHTML = '🔍 Search <kbd style="font-size:0.65rem; opacity:0.8; margin-left:4px;">Ctrl+K</kbd>';
+    btnCmd.style.cssText = 'font-size:0.74rem; padding:0.3rem 0.55rem; border-color:rgba(56,189,248,0.35);';
+    btnCmd.innerHTML = '🔍 Search <kbd style="font-size:0.62rem; opacity:0.8; margin-left:3px;">Ctrl+K</kbd>';
     btnCmd.onclick = () => openCommandPalette();
 
     const selDen = document.createElement('select');
     selDen.id = 'cvps-density-select';
     selDen.className = 'form-control';
     selDen.title = 'Dashboard Density';
-    selDen.style.cssText = 'width:auto; font-size:0.74rem; padding:0.25rem 0.45rem;';
+    selDen.style.cssText = 'width:auto; font-size:0.72rem; padding:0.24rem 0.4rem;';
     selDen.innerHTML = '<option value="balanced">Balanced</option><option value="compact">Compact</option><option value="spacious">Spacious</option>';
     selDen.onchange = () => applyDensity(selDen.value);
 
     const freshPill = document.createElement('span');
     freshPill.id = 'cvps-freshness-pill';
     freshPill.className = 'badge badge-subtle';
-    freshPill.style.cssText = 'font-size:0.7rem;';
+    freshPill.style.cssText = 'font-size:0.68rem; white-space:nowrap;';
     freshPill.textContent = 'Syncing...';
 
     hdrRight.insertBefore(freshPill, hdrRight.firstChild);
@@ -25975,19 +26006,23 @@ if (typeof module !== 'undefined' && module.exports) {
       }
     }
 
-    // Update Jobs & Sessions summary from live API if authorized
-    try {
-      const jobsRes = await req('/api/v1/jobs').catch(() => null);
-      if (jobsRes && Array.isArray(jobsRes.jobs)) {
-        const running = jobsRes.jobs.filter(j => j.status === 'running' || j.status === 'queued').length;
-        const sessEl = document.getElementById('v3-kpi-sessions');
-        const subEl = document.getElementById('v3-kpi-jobs-sub');
-        const miniEl = document.getElementById('v3-ov-jobs-mini');
-        if (sessEl) sessEl.textContent = String(running + online);
-        if (subEl) subEl.textContent = `${running} active · ${jobsRes.jobs.length} total jobs`;
-        if (miniEl) miniEl.innerHTML = `<div style="padding:0.5rem 0.65rem; border:1px solid var(--border-subtle); border-radius:6px; display:flex; justify-content:space-between; align-items:center;"><span>Background Jobs: <strong>${running} running</strong> / ${jobsRes.jobs.length} logged</span><button type="button" class="btn btn-secondary" style="padding:0.2rem 0.5rem; font-size:0.7rem;" onclick="navigate('jobs')">Jobs Center</button></div>`;
-      }
-    } catch (_) {}
+    // Update Jobs & Sessions summary from live API if authorized (throttled every 12s)
+    const nowJobs = Date.now();
+    if (window.appState && window.appState.isOnline && !window.appState.authRequired && (!window.__cvpsLastJobsFetch || (nowJobs - window.__cvpsLastJobsFetch > 12000))) {
+      window.__cvpsLastJobsFetch = nowJobs;
+      try {
+        const jobsRes = await req('/api/v1/jobs').catch(() => null);
+        if (jobsRes && Array.isArray(jobsRes.jobs)) {
+          const running = jobsRes.jobs.filter(j => j.status === 'running' || j.status === 'queued').length;
+          const sessEl = document.getElementById('v3-kpi-sessions');
+          const subEl = document.getElementById('v3-kpi-jobs-sub');
+          const miniEl = document.getElementById('v3-ov-jobs-mini');
+          if (sessEl) sessEl.textContent = String(running + online);
+          if (subEl) subEl.textContent = `${running} active · ${jobsRes.jobs.length} total jobs`;
+          if (miniEl) miniEl.innerHTML = `<div style="padding:0.5rem 0.65rem; border:1px solid var(--border-subtle); border-radius:6px; display:flex; justify-content:space-between; align-items:center;"><span>Background Jobs: <strong>${running} running</strong> / ${jobsRes.jobs.length} logged</span><button type="button" class="btn btn-secondary" style="padding:0.2rem 0.5rem; font-size:0.7rem;" onclick="navigate('jobs')">Jobs Center</button></div>`;
+        }
+      } catch (_) {}
+    }
   }
 
   window.Cyber3Ops = {

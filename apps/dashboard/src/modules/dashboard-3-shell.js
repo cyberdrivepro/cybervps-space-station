@@ -85,6 +85,9 @@
     const oldSection = sidebar.querySelector('.nav-section');
     if (oldSection) oldSection.style.display = 'none';
 
+    const scrollWrap = document.createElement('div');
+    scrollWrap.id = 'cvps-nav-scroll';
+
     const filterWrap = document.createElement('div');
     filterWrap.id = 'cvps-nav-filter-wrap';
     filterWrap.style.cssText = 'padding:0.45rem 0.85rem 0.35rem; display:flex; gap:0.35rem; align-items:center;';
@@ -92,11 +95,9 @@
       <input id="cvps-nav-filter" class="form-control" placeholder="Filter nav (Ctrl+K)..." style="font-size:0.75rem; padding:0.3rem 0.55rem; flex:1;" />
       <button type="button" class="btn btn-secondary" style="padding:0.28rem 0.5rem; font-size:0.72rem;" title="Collapse Sidebar" onclick="window.CyberShell.toggleRail()">⇔</button>
     `;
-    sidebar.insertBefore(filterWrap, origList);
 
     const favContainer = document.createElement('div');
     favContainer.id = 'cvps-fav-group';
-    sidebar.insertBefore(favContainer, origList);
 
     const collapsedState = getSavedJson('cvps_nav_groups', {});
     const container = document.createElement('div');
@@ -151,7 +152,10 @@
     if (remainingLis.length > 0) {
       remainingLis.forEach(li => container.appendChild(li));
     }
-    origList.replaceWith(container);
+    scrollWrap.appendChild(filterWrap);
+    scrollWrap.appendChild(favContainer);
+    scrollWrap.appendChild(container);
+    origList.replaceWith(scrollWrap);
 
     renderFavorites();
 
@@ -180,7 +184,7 @@
       else p.classList.remove('pinned');
     });
     if (!favs.length) { favBox.innerHTML = ''; return; }
-    favBox.innerHTML = `<div style="padding:0.25rem 0.95rem; font-size:0.65rem; font-weight:700; color:#fbbf24;">★ PINNED</div><div style="display:flex; gap:0.3rem; flex-wrap:wrap; padding:0.15rem 0.85rem 0.4rem;">${favs.slice(0, 6).map(r => `<button type="button" class="btn btn-secondary" style="font-size:0.68rem; padding:0.18rem 0.48rem;" onclick="navigate('${r}')">${r}</button>`).join('')}</div>`;
+    favBox.innerHTML = `<div style="padding:0.25rem 0.85rem; font-size:0.65rem; font-weight:700; color:#fbbf24;">★ PINNED</div><div style="display:flex; gap:0.24rem; flex-wrap:wrap; padding:0.12rem 0.75rem 0.35rem;">${favs.slice(0, 6).map(r => `<button type="button" class="btn btn-secondary" style="font-size:0.65rem; padding:0.14rem 0.4rem;" onclick="navigate('${r}')">${r}</button>`).join('')}</div>`;
   }
 
   function toggleFavorite(routeId) {
@@ -199,22 +203,22 @@
     btnCmd.id = 'cvps-cmd-trigger';
     btnCmd.className = 'btn btn-secondary';
     btnCmd.title = 'Global Command Palette (Ctrl+K)';
-    btnCmd.style.cssText = 'font-size:0.76rem; padding:0.34rem 0.65rem; border-color:rgba(56,189,248,0.35);';
-    btnCmd.innerHTML = '🔍 Search <kbd style="font-size:0.65rem; opacity:0.8; margin-left:4px;">Ctrl+K</kbd>';
+    btnCmd.style.cssText = 'font-size:0.74rem; padding:0.3rem 0.55rem; border-color:rgba(56,189,248,0.35);';
+    btnCmd.innerHTML = '🔍 Search <kbd style="font-size:0.62rem; opacity:0.8; margin-left:3px;">Ctrl+K</kbd>';
     btnCmd.onclick = () => openCommandPalette();
 
     const selDen = document.createElement('select');
     selDen.id = 'cvps-density-select';
     selDen.className = 'form-control';
     selDen.title = 'Dashboard Density';
-    selDen.style.cssText = 'width:auto; font-size:0.74rem; padding:0.25rem 0.45rem;';
+    selDen.style.cssText = 'width:auto; font-size:0.72rem; padding:0.24rem 0.4rem;';
     selDen.innerHTML = '<option value="balanced">Balanced</option><option value="compact">Compact</option><option value="spacious">Spacious</option>';
     selDen.onchange = () => applyDensity(selDen.value);
 
     const freshPill = document.createElement('span');
     freshPill.id = 'cvps-freshness-pill';
     freshPill.className = 'badge badge-subtle';
-    freshPill.style.cssText = 'font-size:0.7rem;';
+    freshPill.style.cssText = 'font-size:0.68rem; white-space:nowrap;';
     freshPill.textContent = 'Syncing...';
 
     hdrRight.insertBefore(freshPill, hdrRight.firstChild);

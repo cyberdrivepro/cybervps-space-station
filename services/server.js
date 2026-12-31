@@ -1874,7 +1874,7 @@ function verifyAdminAuthorization(req) {
 
   const configuredPairing = process.env.PAIRING_KEY || process.env.CVPS_PAIRING_KEY || (tunnelManager && tunnelManager.pairingKey) || loadOrCreatePairingKey();
   const reqPath = (req.url || '').split('?')[0];
-  if ((reqPath === '/api/v1/files/download' || reqPath === '/api/v1/enrollment/bootstrap') && queryPairKey && safeTimingEqual(queryPairKey, configuredPairing)) {
+  if ((reqPath === '/api/v1/files/download' || reqPath === '/api/v1/enrollment/bootstrap' || reqPath === '/api/v1/telemetry/stream') && queryPairKey && safeTimingEqual(queryPairKey, configuredPairing)) {
     return { authorized: true, user: 'paired_client', role: 'operator', source: 'query_pairing_key' };
   }
 
@@ -2152,6 +2152,23 @@ server.on('request', async (req, res) => {
   res.setHeader('X-Correlation-ID', req.correlationId);
   res.setHeader('X-CyberVPS-API-Version', CONTROL_PLANE_API_VERSION);
 
+  // 1.5 CORS Headers (applied BEFORE rate limiting & OPTIONS so 429 and preflight always return CORS headers)
+  const reqOrigin = req.headers['origin'];
+  if (reqOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  } else {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Machine-ID, X-Enrollment-Token, X-CVPS-Pairing-Key, X-CVPS-Viewer-Key, X-Session-Token, X-Admin-Token, X-Pairing-Key, X-Simulate-Public, X-Correlation-ID');
+
+  if (method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
   // 2. Edge Rate Limiter
   //    - Strict 5/min + backoff on auth/pairing/token-minters (never bypassed on loopback)
   //    - Public REST surface (300/min) enforced for all public/proxied/tunnel requests (no loopback bypass when proxied)
@@ -2247,23 +2264,6 @@ server.on('request', async (req, res) => {
     flushHead();
     return originalEnd(chunk, encoding, cb);
   };
-
-  // CORS Headers
-  const reqOrigin = req.headers['origin'];
-  if (reqOrigin) {
-    res.setHeader('Access-Control-Allow-Origin', reqOrigin);
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-  }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Machine-ID, X-Enrollment-Token, X-CVPS-Pairing-Key, X-CVPS-Viewer-Key, X-Session-Token, X-Admin-Token, X-Pairing-Key, X-Simulate-Public, X-Correlation-ID');
-
-  if (method === 'OPTIONS') {
-    res.writeHead(204);
-    res.end();
-    return;
-  }
 
   if (pathname === '/maintenance' && method === 'GET') {
     await handleMaintenanceHttp(req, res, pathname, parsedUrl);

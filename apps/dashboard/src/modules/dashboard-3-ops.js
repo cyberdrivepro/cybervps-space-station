@@ -211,19 +211,23 @@
       }
     }
 
-    // Update Jobs & Sessions summary from live API if authorized
-    try {
-      const jobsRes = await req('/api/v1/jobs').catch(() => null);
-      if (jobsRes && Array.isArray(jobsRes.jobs)) {
-        const running = jobsRes.jobs.filter(j => j.status === 'running' || j.status === 'queued').length;
-        const sessEl = document.getElementById('v3-kpi-sessions');
-        const subEl = document.getElementById('v3-kpi-jobs-sub');
-        const miniEl = document.getElementById('v3-ov-jobs-mini');
-        if (sessEl) sessEl.textContent = String(running + online);
-        if (subEl) subEl.textContent = `${running} active · ${jobsRes.jobs.length} total jobs`;
-        if (miniEl) miniEl.innerHTML = `<div style="padding:0.5rem 0.65rem; border:1px solid var(--border-subtle); border-radius:6px; display:flex; justify-content:space-between; align-items:center;"><span>Background Jobs: <strong>${running} running</strong> / ${jobsRes.jobs.length} logged</span><button type="button" class="btn btn-secondary" style="padding:0.2rem 0.5rem; font-size:0.7rem;" onclick="navigate('jobs')">Jobs Center</button></div>`;
-      }
-    } catch (_) {}
+    // Update Jobs & Sessions summary from live API if authorized (throttled every 12s)
+    const nowJobs = Date.now();
+    if (window.appState && window.appState.isOnline && !window.appState.authRequired && (!window.__cvpsLastJobsFetch || (nowJobs - window.__cvpsLastJobsFetch > 12000))) {
+      window.__cvpsLastJobsFetch = nowJobs;
+      try {
+        const jobsRes = await req('/api/v1/jobs').catch(() => null);
+        if (jobsRes && Array.isArray(jobsRes.jobs)) {
+          const running = jobsRes.jobs.filter(j => j.status === 'running' || j.status === 'queued').length;
+          const sessEl = document.getElementById('v3-kpi-sessions');
+          const subEl = document.getElementById('v3-kpi-jobs-sub');
+          const miniEl = document.getElementById('v3-ov-jobs-mini');
+          if (sessEl) sessEl.textContent = String(running + online);
+          if (subEl) subEl.textContent = `${running} active · ${jobsRes.jobs.length} total jobs`;
+          if (miniEl) miniEl.innerHTML = `<div style="padding:0.5rem 0.65rem; border:1px solid var(--border-subtle); border-radius:6px; display:flex; justify-content:space-between; align-items:center;"><span>Background Jobs: <strong>${running} running</strong> / ${jobsRes.jobs.length} logged</span><button type="button" class="btn btn-secondary" style="padding:0.2rem 0.5rem; font-size:0.7rem;" onclick="navigate('jobs')">Jobs Center</button></div>`;
+        }
+      } catch (_) {}
+    }
   }
 
   window.Cyber3Ops = {
