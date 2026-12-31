@@ -6243,8 +6243,9 @@
     const defaultLiveTunnelFallback = '';
     const isStaticHost = window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app');
     const isHostedOrigin = isStaticHost || (window.location.protocol === 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1');
-    const defaultMeshFallback = isHostedOrigin ? '' : (window.location.origin.startsWith('http') ? window.location.origin : '');
-    const defaultOrigin = isHostedOrigin ? (localStorage.getItem('cvps_active_cf_link') || '') : (window.location.origin.startsWith('http') ? window.location.origin : '');
+    const defaultHostedCloudUrl = 'https://cybervps-render-control.onrender.com';
+    const defaultMeshFallback = isHostedOrigin ? defaultHostedCloudUrl : (window.location.origin.startsWith('http') ? window.location.origin : '');
+    const defaultOrigin = isHostedOrigin ? (localStorage.getItem('cvps_active_cf_link') || defaultHostedCloudUrl) : (window.location.origin.startsWith('http') ? window.location.origin : '');
 
     function isLoopbackUrlValue(val) {
       if (!val) return false;
@@ -6264,7 +6265,7 @@
       if (window.location.origin.startsWith('http') && !isStaticHost) {
         return window.location.origin;
       }
-      return '';
+      return isHostedOrigin ? defaultHostedCloudUrl : '';
     }
 
     if (paramBackend) {
@@ -6331,7 +6332,7 @@
     }
     if (isStaticHost && !savedUrl && !paramBackend) {
       const cachedHttps = localStorage.getItem('cvps_active_cf_link');
-      savedUrl = (cachedHttps && cachedHttps.startsWith('https://') && !isLoopbackUrlValue(cachedHttps)) ? cachedHttps : '';
+      savedUrl = (cachedHttps && cachedHttps.startsWith('https://') && !isLoopbackUrlValue(cachedHttps)) ? cachedHttps : defaultHostedCloudUrl;
     }
 
     let initialPairKey = localStorage.getItem('cvps_pairing_key') || '';
@@ -9151,7 +9152,7 @@
       localStorage.removeItem('cvps_control_plane_url');
       localStorage.removeItem('cvps_pairing_key');
       localStorage.removeItem('cvps_refresh_interval');
-      const fallbackUrl = (isHostedOrigin ? '' : defaultOrigin) || '';
+      const fallbackUrl = (isHostedOrigin ? defaultHostedCloudUrl : defaultOrigin) || '';
       appConfig.serverUrl = fallbackUrl;
       appConfig.pairingKey = '';
       appConfig.refreshInterval = 4000;
@@ -9161,7 +9162,7 @@
       if (fallbackUrl) {
         localStorage.setItem('cvps_server_url', fallbackUrl);
       }
-      updateConnectionModeUI('custom');
+      updateConnectionModeUI(isHostedOrigin ? 'public' : 'custom');
       checkLoopbackBanner();
       setupSyncInterval();
       initTelemetryStream();
@@ -19917,7 +19918,7 @@ class StationState {
     if (sClean) return sClean.replace(/\/$/, '');
 
     if (isHostedDomain) {
-      return '';
+      return 'https://cybervps-render-control.onrender.com';
     }
     return (window.location.origin && window.location.origin.startsWith('http')) 
       ? window.location.origin 
@@ -20024,7 +20025,8 @@ class StationApiClient {
 
   getBaseUrl() {
     const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-    const fallbackDefault = isHttps ? (localStorage.getItem('cvps_active_cf_link') || '') : 'http://localhost:8080';
+    const isStatic = typeof window !== 'undefined' && window.location.hostname && (window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app'));
+    const fallbackDefault = (isHttps || isStatic) ? (localStorage.getItem('cvps_active_cf_link') || 'https://cybervps-render-control.onrender.com') : 'http://localhost:8080';
     return this.store.get('backendUrl') || fallbackDefault;
   }
 

@@ -53,7 +53,7 @@ class StationState {
     if (sClean) return sClean.replace(/\/$/, '');
 
     if (isHostedDomain) {
-      return '';
+      return 'https://cybervps-render-control.onrender.com';
     }
     return (window.location.origin && window.location.origin.startsWith('http')) 
       ? window.location.origin 

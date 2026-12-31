@@ -25,7 +25,8 @@ class StationApiClient {
 
   getBaseUrl() {
     const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-    const fallbackDefault = isHttps ? (localStorage.getItem('cvps_active_cf_link') || '') : 'http://localhost:8080';
+    const isStatic = typeof window !== 'undefined' && window.location.hostname && (window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app'));
+    const fallbackDefault = (isHttps || isStatic) ? (localStorage.getItem('cvps_active_cf_link') || 'https://cybervps-render-control.onrender.com') : 'http://localhost:8080';
     return this.store.get('backendUrl') || fallbackDefault;
   }
 

@@ -1083,9 +1083,9 @@
       if (window.location.protocol.startsWith('http') && !window.location.hostname.includes('github.io')) {
         return window.location.origin;
       }
-      const fallback = localStorage.getItem('cvps_active_cf_link') || localStorage.getItem('cvps_server_url') || '';
+      const fallback = localStorage.getItem('cvps_active_cf_link') || localStorage.getItem('cvps_server_url') || 'https://cybervps-render-control.onrender.com';
       if (fallback && (fallback.includes('127.0.0.1') || fallback.includes('localhost')) && window.location.protocol === 'https:') {
-        return '';
+        return 'https://cybervps-render-control.onrender.com';
       }
       return fallback;
     }
