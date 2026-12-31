@@ -6,8 +6,19 @@
 
   function req(path, opts = {}) {
     if (window.api && typeof window.api.request === 'function') return window.api.request(path, opts);
+    if (typeof window.apiRequest === 'function') {
+      return window.apiRequest(path, {
+        ...opts,
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }
+      }).then(res => {
+        if (!res || res.ok === false) throw new Error((res && res.error) || 'Request failed');
+        return res.data !== undefined ? res.data : res;
+      });
+    }
+    const base = typeof window.getActiveBaseUrl === 'function' ? window.getActiveBaseUrl() : '';
+    const fullUrl = path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : '/' + path}`;
     const headers = typeof window.getAuthHeaders === 'function' ? window.getAuthHeaders() : {};
-    return fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...headers, ...(opts.headers || {}) } })
+    return fetch(fullUrl, { ...opts, headers: { 'Content-Type': 'application/json', ...headers, ...(opts.headers || {}) } })
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; });
   }
 

@@ -46,10 +46,12 @@
       body.density-compact .card-body { padding: 0.75rem 0.9rem; }
       body.density-compact th, body.density-compact td { padding: 0.42rem 0.6rem; font-size: 0.78rem; }
       body.density-spacious .card-body { padding: 1.45rem; }
-      body.sidebar-collapsed #app-sidebar { width: 68px; min-width: 68px; overflow: hidden; }
+      body.sidebar-collapsed #app-sidebar { width: 64px; min-width: 64px; overflow-y: auto; overflow-x: hidden; }
       body.sidebar-collapsed #app-sidebar .brand-info,
       body.sidebar-collapsed #app-sidebar .nav-group-title,
       body.sidebar-collapsed #app-sidebar #cvps-nav-filter-wrap,
+      body.sidebar-collapsed #app-sidebar #cvps-fav-group,
+      body.sidebar-collapsed #app-sidebar #cvps-grouped-nav,
       body.sidebar-collapsed #app-sidebar .sidebar-footer { display: none; }
       .cvps-nav-group-hdr { display:flex; align-items:center; justify-content:space-between; padding:0.5rem 0.95rem 0.25rem; font-size:0.68rem; font-weight:700; letter-spacing:0.08em; color:var(--text-muted); cursor:pointer; user-select:none; border-top:1px solid rgba(148,163,184,0.08); margin-top:0.35rem; }
       .cvps-nav-group-hdr:hover { color:var(--accent-cyan); }
@@ -60,6 +62,7 @@
       .cvps-cmd-box { width:min(680px, 92vw); background:var(--bg-surface); border:1px solid var(--border-strong); border-radius:12px; box-shadow:0 24px 64px rgba(0,0,0,0.65); overflow:hidden; }
       .cvps-cmd-row { padding:0.62rem 1rem; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; cursor:pointer; font-size:0.84rem; }
       .cvps-cmd-row:hover { background:var(--bg-surface-hover); }
+      .nav-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     `;
     document.head.appendChild(style);
   }

@@ -101,18 +101,26 @@
 
     /* Reset & Base */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
     body {
       background-color: var(--bg-base);
       color: var(--text-primary);
       font-family: var(--font-sans);
       font-size: 14px;
       line-height: 1.5;
-      min-height: 100vh;
+      height: 100vh;
+      height: 100dvh;
       display: flex;
       flex-direction: row;
-      overflow-x: hidden;
+      overflow: hidden;
       -webkit-font-smoothing: antialiased;
     }
+
+    /* Subtle Scrollbars for Independent Sidebar & Main Content Panes */
+    aside::-webkit-scrollbar, .app-main::-webkit-scrollbar { width: 6px; height: 6px; }
+    aside::-webkit-scrollbar-track, .app-main::-webkit-scrollbar-track { background: transparent; }
+    aside::-webkit-scrollbar-thumb, .app-main::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 999px; }
+    aside::-webkit-scrollbar-thumb:hover, .app-main::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.4); }
 
     /* Layout Shell */
     #sidebar-overlay {
@@ -131,11 +139,14 @@
       display: flex;
       flex-direction: column;
       flex-shrink: 0;
-      min-height: 100vh;
-      position: sticky;
-      top: 0;
+      height: 100vh;
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow-y: auto;
+      overflow-x: hidden;
+      position: relative;
       z-index: 50;
-      transition: transform var(--transition);
+      transition: width var(--transition), transform var(--transition);
     }
 
     .brand {
@@ -161,7 +172,7 @@
 
     /* Navigation */
     .nav-section { padding: 1rem 0.75rem 0.25rem; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }
-    .nav-list { list-style: none; padding: 0.25rem 0.75rem; display: flex; flex-direction: column; gap: 0.2rem; flex: 1; overflow-y: auto; }
+    .nav-list { list-style: none; padding: 0.25rem 0.75rem; display: flex; flex-direction: column; gap: 0.2rem; }
     .nav-item {
       display: flex;
       align-items: center;
@@ -219,23 +230,31 @@
       display: flex;
       flex-direction: column;
       min-width: 0;
-      min-height: 100vh;
+      height: 100vh;
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow-y: auto;
+      overflow-x: hidden;
     }
 
     /* Header */
     header {
-      height: var(--header-height);
+      min-height: var(--header-height);
+      height: auto;
       background-color: var(--bg-subtle);
       border-bottom: 1px solid var(--border-subtle);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 1.75rem;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      padding: 0.55rem 1.5rem;
       position: sticky;
       top: 0;
       z-index: 40;
+      flex-shrink: 0;
     }
-    .header-left { display: flex; align-items: center; gap: 1rem; }
+    .header-left { display: flex; align-items: center; gap: 1rem; min-width: 0; }
     .mobile-menu-btn {
       display: none;
       background: none;
@@ -247,7 +266,7 @@
     .breadcrumbs { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text-muted); }
     .breadcrumbs strong { color: var(--text-primary); font-weight: 600; }
     
-    .header-right { display: flex; align-items: center; gap: 0.75rem; }
+    .header-right { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; max-width: 100%; }
 
     /* Buttons & Controls */
     .btn {
@@ -304,10 +323,11 @@
 
     /* Content Area */
     .content-body {
-      flex: 1;
-      padding: 1.75rem;
+      flex: 1 0 auto;
+      padding: 1.5rem 1.75rem 2.5rem;
       max-width: 1400px;
       width: 100%;
+      min-width: 0;
       margin: 0 auto;
     }
 
@@ -337,7 +357,7 @@
     /* KPI Grid */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
       gap: 1rem;
       margin-bottom: 1.5rem;
     }
@@ -351,6 +371,7 @@
       gap: 0.5rem;
       position: relative;
       overflow: hidden;
+      min-width: 0;
       transition: var(--transition);
     }
     .kpi-card:hover {
@@ -368,6 +389,8 @@
       border-radius: var(--radius-md);
       margin-bottom: 1.5rem;
       overflow: hidden;
+      min-width: 0;
+      max-width: 100%;
     }
     .card-header {
       padding: 1.15rem 1.35rem;
@@ -436,8 +459,11 @@
       justify-content: space-between;
       gap: 1rem;
       margin-top: 0.5rem;
+      max-width: 100%;
+      min-width: 0;
+      overflow-x: auto;
     }
-    .copy-block code { color: var(--accent-cyan); word-break: break-all; }
+    .copy-block code { color: var(--accent-cyan); word-break: break-all; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
     /* Form Controls */
     .form-group { margin-bottom: 1.15rem; display: flex; flex-direction: column; gap: 0.4rem; }
@@ -634,7 +660,7 @@
     /* Remote Desktop Protocol Cards */
     .protocol-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
       gap: 1.25rem;
       margin-bottom: 1.5rem;
     }
@@ -787,7 +813,7 @@
     /* Tailscale Admin Grid */
     .ts-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
       gap: 1.25rem;
       margin-top: 1.25rem;
     }
@@ -882,11 +908,26 @@
 
     /* Responsive */
     @media (max-width: 900px) {
+      html, body {
+        height: auto;
+        min-height: 100vh;
+        overflow-y: auto;
+        overflow-x: hidden;
+      }
+      .app-main {
+        height: auto;
+        min-height: 100vh;
+        max-height: none;
+        overflow: visible;
+      }
       aside {
         position: fixed;
         left: -100%;
         top: 0;
         bottom: 0;
+        height: 100vh;
+        height: 100dvh;
+        max-height: 100dvh;
         box-shadow: var(--shadow-lg);
         z-index: 9999;
       }
@@ -1145,7 +1186,7 @@
         </div>
 
         <!-- 2-Column Advanced Operations Command Grid -->
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(360px, 1fr)); gap:1rem; margin-bottom:1.15rem;">
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap:1rem; margin-bottom:1.15rem;">
           <!-- Left: Live Fleet Health & Resource Summary -->
           <div class="card">
             <div class="card-header" style="padding:0.9rem 1.15rem;">
@@ -1186,7 +1227,7 @@
                 </div>
                 <div style="padding:0.65rem; background:var(--bg-base); border-radius:var(--radius-sm); border:1px solid var(--border-subtle);">
                   <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase;">Ingress &amp; Sockets (<span id="kpi-ports">0</span>)</div>
-                  <div style="font-weight:600; font-size:0.82rem; margin-top:0.2rem;" id="board-tunnel-status">Localhost only</div>
+                  <div style="font-weight:600; font-size:0.82rem; margin-top:0.2rem;" id="board-tunnel-status">Cloud HTTPS Ready</div>
                 </div>
               </div>
               <div id="v3-ov-jobs-mini" style="margin-top:0.75rem; font-size:0.78rem; color:var(--text-secondary);"></div>
@@ -6437,12 +6478,12 @@
       const cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
       const url = `${base}${cleanEndpoint}`;
 
-      // Intelligent timeout: 18s for host RPC commands (processes, services, files, apps), 4s for /health, 8s default
-      let defaultTimeout = 8000;
+      // Intelligent timeout: 18s for host RPC commands (processes, services, files, apps), 15s for remote /health wakeup, 12s default
+      let defaultTimeout = 12000;
       if (cleanEndpoint.startsWith('/api/v1/processes') || cleanEndpoint.startsWith('/api/v1/services') || cleanEndpoint.startsWith('/api/v1/files') || cleanEndpoint.startsWith('/api/v1/apps')) {
         defaultTimeout = 18000;
-      } else if (cleanEndpoint === '/health') {
-        defaultTimeout = 4000;
+      } else if (cleanEndpoint === '/health' || cleanEndpoint === '/healthz') {
+        defaultTimeout = 15000;
       }
       const timeoutMs = options.timeout || defaultTimeout;
 
@@ -6455,17 +6496,20 @@
         }
       }, timeoutMs);
 
+      const isPublicHealth = cleanEndpoint === '/health' || cleanEndpoint === '/healthz';
       const headers = {
         'Accept': 'application/json',
         ...options.headers
       };
-      const effectivePairKey = (typeof appConfig !== 'undefined' && appConfig.pairingKey) || localStorage.getItem('cvps_pairing_key') || '';
-      if (effectivePairKey && !headers['X-CVPS-Pairing-Key']) {
-        headers['X-CVPS-Pairing-Key'] = effectivePairKey;
-      }
-      const savedAdminToken = (typeof appState !== 'undefined' && appState.adminAuth?.token) || localStorage.getItem('cvps_admin_token');
-      if (savedAdminToken && !headers['Authorization']) {
-        headers['Authorization'] = `Bearer ${savedAdminToken}`;
+      if (!isPublicHealth) {
+        const effectivePairKey = (typeof appConfig !== 'undefined' && appConfig.pairingKey) || localStorage.getItem('cvps_pairing_key') || '';
+        if (effectivePairKey && !headers['X-CVPS-Pairing-Key']) {
+          headers['X-CVPS-Pairing-Key'] = effectivePairKey;
+        }
+        const savedAdminToken = (typeof appState !== 'undefined' && appState.adminAuth?.token) || localStorage.getItem('cvps_admin_token');
+        if (savedAdminToken && !headers['Authorization']) {
+          headers['Authorization'] = `Bearer ${savedAdminToken}`;
+        }
       }
 
       try {
@@ -6553,7 +6597,7 @@
           return;
         }
 
-        const healthCheck = await apiRequest('/health', { timeout: 3500 });
+        const healthCheck = await apiRequest('/health', { timeout: 15000 });
 
         if (statusEndpoint) statusEndpoint.innerText = activeBase || appConfig.serverUrl || '';
         checkLoopbackBanner();
@@ -6614,6 +6658,8 @@
           if (banner) banner.style.display = 'none';
           const bStatusEl = document.getElementById('board-backend-status');
           if (bStatusEl) bStatusEl.innerHTML = '<span style="color:var(--status-danger);">Unreachable</span>';
+          const hTsFailEl = document.getElementById('health-timestamp');
+          if (hTsFailEl) hTsFailEl.innerText = 'Checked ' + new Date().toLocaleTimeString();
           if (manual) {
             let errDetail = healthCheck.error || '';
             if (window.location.protocol === 'https:' && appConfig.serverUrl && appConfig.serverUrl.startsWith('http://') && !isLoopbackUrlValue(appConfig.serverUrl)) {
@@ -6663,6 +6709,10 @@
 
         if (mRes.status === 401 || bRes.status === 401 || vRes.status === 401) {
           appState.authRequired = true;
+          const bStatusAuthEl = document.getElementById('board-backend-status');
+          if (bStatusAuthEl) {
+            bStatusAuthEl.innerHTML = `<span style="color:var(--status-warning); cursor:pointer;" onclick="navigate('settings')">Online · Auth Needed (Set Key)</span>`;
+          }
           if (manual) showToast('Authentication required on control plane. Please set pairing key or log in.', 'warning');
         } else if (mRes.ok) {
           appState.authRequired = false;
@@ -6704,18 +6754,15 @@
         if (aRes.ok) appState.audit = aRes.data || [];
         if (accRes.ok) {
           appState.access = accRes.data;
-          if (accRes.data.provider && accRes.data.provider !== 'localhost') {
-            document.getElementById('board-tunnel-status').innerHTML = `<span style="color:var(--accent-cyan);">${accRes.data.provider.toUpperCase()} (${accRes.data.public_url})</span>`;
+          const bTunEl = document.getElementById('board-tunnel-status');
+          if (bTunEl) {
+            if (accRes.data.provider && accRes.data.provider !== 'localhost' && accRes.data.provider !== 'none') {
+              bTunEl.innerHTML = `<span style="color:var(--accent-cyan);">${escapeHtml(accRes.data.provider.toUpperCase())} (${escapeHtml(accRes.data.public_url || activeBase)})</span>`;
+            } else if (activeBase && activeBase.startsWith('https://')) {
+              bTunEl.innerHTML = `<span style="color:var(--accent-cyan);">HTTPS (${escapeHtml(activeBase.replace(/^https:\/\//, ''))})</span>`;
+            }
           }
         }
-      if (tRes.ok) appState.tunnels = tRes.data || [];
-      if (aRes.ok) appState.audit = aRes.data || [];
-      if (accRes.ok) {
-        appState.access = accRes.data;
-        if (accRes.data.provider && accRes.data.provider !== 'localhost') {
-          document.getElementById('board-tunnel-status').innerHTML = `<span style="color:var(--accent-cyan);">${accRes.data.provider.toUpperCase()} (${accRes.data.public_url})</span>`;
-        }
-      }
 
       // Fetch Ports for each Machine
       appState.ports = [];
@@ -25241,10 +25288,12 @@ if (typeof module !== 'undefined' && module.exports) {
       body.density-compact .card-body { padding: 0.75rem 0.9rem; }
       body.density-compact th, body.density-compact td { padding: 0.42rem 0.6rem; font-size: 0.78rem; }
       body.density-spacious .card-body { padding: 1.45rem; }
-      body.sidebar-collapsed #app-sidebar { width: 68px; min-width: 68px; overflow: hidden; }
+      body.sidebar-collapsed #app-sidebar { width: 64px; min-width: 64px; overflow-y: auto; overflow-x: hidden; }
       body.sidebar-collapsed #app-sidebar .brand-info,
       body.sidebar-collapsed #app-sidebar .nav-group-title,
       body.sidebar-collapsed #app-sidebar #cvps-nav-filter-wrap,
+      body.sidebar-collapsed #app-sidebar #cvps-fav-group,
+      body.sidebar-collapsed #app-sidebar #cvps-grouped-nav,
       body.sidebar-collapsed #app-sidebar .sidebar-footer { display: none; }
       .cvps-nav-group-hdr { display:flex; align-items:center; justify-content:space-between; padding:0.5rem 0.95rem 0.25rem; font-size:0.68rem; font-weight:700; letter-spacing:0.08em; color:var(--text-muted); cursor:pointer; user-select:none; border-top:1px solid rgba(148,163,184,0.08); margin-top:0.35rem; }
       .cvps-nav-group-hdr:hover { color:var(--accent-cyan); }
@@ -25255,6 +25304,7 @@ if (typeof module !== 'undefined' && module.exports) {
       .cvps-cmd-box { width:min(680px, 92vw); background:var(--bg-surface); border:1px solid var(--border-strong); border-radius:12px; box-shadow:0 24px 64px rgba(0,0,0,0.65); overflow:hidden; }
       .cvps-cmd-row { padding:0.62rem 1rem; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; cursor:pointer; font-size:0.84rem; }
       .cvps-cmd-row:hover { background:var(--bg-surface-hover); }
+      .nav-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     `;
     document.head.appendChild(style);
   }
@@ -25539,8 +25589,19 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function req(path, opts = {}) {
     if (window.api && typeof window.api.request === 'function') return window.api.request(path, opts);
+    if (typeof window.apiRequest === 'function') {
+      return window.apiRequest(path, {
+        ...opts,
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }
+      }).then(res => {
+        if (!res || res.ok === false) throw new Error((res && res.error) || 'Request failed');
+        return res.data !== undefined ? res.data : res;
+      });
+    }
+    const base = typeof window.getActiveBaseUrl === 'function' ? window.getActiveBaseUrl() : '';
+    const fullUrl = path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : '/' + path}`;
     const headers = typeof window.getAuthHeaders === 'function' ? window.getAuthHeaders() : {};
-    return fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...headers, ...(opts.headers || {}) } })
+    return fetch(fullUrl, { ...opts, headers: { 'Content-Type': 'application/json', ...headers, ...(opts.headers || {}) } })
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; });
   }
 
@@ -25707,8 +25768,19 @@ if (typeof module !== 'undefined' && module.exports) {
 (function () {
   function req(path, opts = {}) {
     if (window.api && typeof window.api.request === 'function') return window.api.request(path, opts);
+    if (typeof window.apiRequest === 'function') {
+      return window.apiRequest(path, {
+        ...opts,
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }
+      }).then(res => {
+        if (!res || res.ok === false) throw new Error((res && res.error) || 'Request failed');
+        return res.data !== undefined ? res.data : res;
+      });
+    }
+    const base = typeof window.getActiveBaseUrl === 'function' ? window.getActiveBaseUrl() : '';
+    const fullUrl = path.startsWith('http') ? path : `${base}${path.startsWith('/') ? path : '/' + path}`;
     const headers = typeof window.getAuthHeaders === 'function' ? window.getAuthHeaders() : {};
-    return fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...headers, ...(opts.headers || {}) } })
+    return fetch(fullUrl, { ...opts, headers: { 'Content-Type': 'application/json', ...headers, ...(opts.headers || {}) } })
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j; });
   }
   function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
