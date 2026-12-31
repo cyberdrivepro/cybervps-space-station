@@ -216,35 +216,31 @@ async function runInstallerTests() {
     passed++;
 
     // -------------------------------------------------------------------------
-    // TEST 6: Hosted Frontend Loopback Auto-Recovery Verification
+    // TEST 6: Hosted Frontend Clean Cloud Defaults & No-Localhost Enforcement
     // -------------------------------------------------------------------------
     total++;
-    console.log('\n[TEST 6] Verifying Frontend Loopback Auto-Recovery and Mode Controls...');
+    console.log('\n[TEST 6] Verifying Hosted Frontend Clean Cloud Defaults and Mode Controls...');
     const indexHtmlContent = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
     const dashboardHtmlContent = fs.readFileSync(path.join(__dirname, '../apps/dashboard/index.html'), 'utf8');
 
     assert.ok(
-      indexHtmlContent.includes('loopback-warning-banner'),
-      'index.html must include loopback-warning-banner element'
+      !indexHtmlContent.includes('id="loopback-warning-banner"') && !indexHtmlContent.includes('id="connection-banner"'),
+      'index.html must not render noisy loopback-warning-banner or connection-banner overlays'
     );
     assert.ok(
-      indexHtmlContent.includes('fixLocalhostConnection'),
-      'index.html must implement fixLocalhostConnection function'
-    );
-    assert.ok(
-      indexHtmlContent.includes('setConnectionMode'),
-      'index.html must implement setConnectionMode function'
+      indexHtmlContent.includes('setConnectionMode') && indexHtmlContent.includes('isHostedOrigin'),
+      'index.html must implement setConnectionMode and hosted-origin loopback purge'
     );
     assert.ok(
       indexHtmlContent.includes('isLoopbackTarget') && indexHtmlContent.includes('isStaticHost'),
-      'index.html must auto-recover stale loopback target on static host'
+      'index.html must auto-purge stale loopback targets on static hosts'
     );
     assert.strictEqual(
       indexHtmlContent,
       dashboardHtmlContent,
       'index.html and apps/dashboard/index.html must be 100% synchronized'
     );
-    console.log('  ✅ Frontend loopback auto-recovery, mode controls & dashboard synchronization verified!');
+    console.log('  ✅ Hosted frontend cloud-first defaults, banner cleanup & dashboard synchronization verified!');
     passed++;
 
   } finally {

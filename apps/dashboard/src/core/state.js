@@ -31,11 +31,13 @@ class StationState {
     
     // Check both potential storage keys for consistency
     const saved = localStorage.getItem('cvps_control_plane_url') || localStorage.getItem('cvps_server_url');
-    const isHostedDomain = window.location.hostname && 
-      (window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app'));
+    const isHostedDomain = window.location.hostname &&
+      (window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app') ||
+      (window.location.protocol === 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'));
+    const isLoopback = (val) => Boolean(val && (String(val).toLowerCase().includes('localhost') || String(val).toLowerCase().includes('127.0.0.1')));
 
     let sClean = saved;
-    if (sClean && sClean.includes('railway.app')) {
+    if (sClean && (sClean.includes('railway.app') || (isHostedDomain && isLoopback(sClean)))) {
       sClean = null;
       try {
         localStorage.removeItem('cvps_control_plane_url');
@@ -44,7 +46,7 @@ class StationState {
     }
 
     const cachedCf = localStorage.getItem('cvps_active_cf_link');
-    if (cachedCf && (cachedCf.includes('trycloudflare.com') || cachedCf.startsWith('https://'))) {
+    if (cachedCf && cachedCf.startsWith('https://') && !(isHostedDomain && isLoopback(cachedCf))) {
       return cachedCf.replace(/\/+$/, '');
     }
 

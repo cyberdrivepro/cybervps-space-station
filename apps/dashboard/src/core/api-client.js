@@ -9,7 +9,7 @@ class StationApiClient {
     const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
     this.candidateBackends = [];
     const cachedBackend = typeof localStorage !== 'undefined' ? (localStorage.getItem('cvps_backend_url') || localStorage.getItem('cvps_active_cf_link')) : null;
-    if (cachedBackend) {
+    if (cachedBackend && !(isHttps && (cachedBackend.includes('127.0.0.1') || cachedBackend.includes('localhost')))) {
       this.candidateBackends.push(cachedBackend);
     }
     if (typeof window !== 'undefined' && window.location.origin && !window.location.hostname.endsWith('github.io')) {

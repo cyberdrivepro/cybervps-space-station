@@ -1,6 +1,6 @@
 {
-  "port": 8080,
-  "public_url": "http://127.0.0.1:8080",
+  "public_url": "http://127.0.0.1:18889",
   "provider": "localhost",
-  "updated_at": "2026-12-26T02:50:00Z"
+  "port": "18889",
+  "updated_at": "2026-12-31T02:12:42.156Z"
 }

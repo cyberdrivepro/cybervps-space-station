@@ -1083,7 +1083,11 @@
       if (window.location.protocol.startsWith('http') && !window.location.hostname.includes('github.io')) {
         return window.location.origin;
       }
-      return localStorage.getItem('cvps_active_cf_link') || localStorage.getItem('cvps_server_url') || 'http://127.0.0.1:8080';
+      const fallback = localStorage.getItem('cvps_active_cf_link') || localStorage.getItem('cvps_server_url') || '';
+      if (fallback && (fallback.includes('127.0.0.1') || fallback.includes('localhost')) && window.location.protocol === 'https:') {
+        return '';
+      }
+      return fallback;
     }
 
     function getPairingKey() {

@@ -1099,34 +1099,6 @@
     </header>
 
     <div class="content-body">
-      <!-- Global Connection Notice when backend offline -->
-      <div id="connection-banner" class="connection-banner warning" style="display:none; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
-        <div style="flex:1; min-width:280px;">
-          <strong>Control Plane Backend Offline</strong>
-          <div style="font-size:0.75rem; margin-top:2px;">Unable to reach control plane API. Displaying truthful empty states. Run <code style="color:var(--text-primary);">cybervps start</code> or auto-connect below.</div>
-        </div>
-        <div style="display:flex; gap:0.5rem; align-items:center;">
-          <button class="btn btn-primary" id="btn-reconnect-live-tunnel" onclick="autoConnectLiveTunnel()" style="display:inline-flex; align-items:center; gap:4px; font-weight:700;">⚡ Connect Live Tunnel</button>
-          <button class="btn btn-secondary" onclick="navigate('settings')">Configure Server</button>
-        </div>
-      </div>
-
-      <!-- Hosted Loopback Warning & One-Click Auto-Repair Banner -->
-      <div id="loopback-warning-banner" class="connection-banner warning" style="display:none; background:rgba(245, 158, 11, 0.12); border:1px solid rgba(245, 158, 11, 0.35); margin-bottom:1rem; border-radius:var(--radius-sm); padding:0.85rem 1.25rem; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
-        <div style="flex:1; min-width:280px;">
-          <strong style="color:#f59e0b; display:flex; align-items:center; gap:0.5rem; font-size:0.85rem;">
-            <span>⚠️ Loopback Target Configured on Hosted Web Dashboard</span>
-          </strong>
-          <div style="font-size:0.78rem; margin-top:4px; color:var(--text-secondary); line-height:1.4;">
-            This dashboard is running on <span id="loopback-origin-label" style="font-family:var(--font-mono); color:var(--text-primary); font-weight:600;">GitHub Pages</span>, but the Control Plane target is set to local loopback (<code id="loopback-target-label" style="color:var(--accent-cyan);">http://localhost:8080</code>). Modern browsers block mixed HTTP requests to localhost from HTTPS sites.
-          </div>
-        </div>
-        <div style="display:flex; gap:0.5rem; flex-shrink:0;">
-          <button class="btn btn-primary" onclick="fixLocalhostConnection()" style="font-size:0.8rem; padding:0.4rem 0.85rem; background:#0284c7; border-color:#0284c7;">⚡ Fix Connection (Switch to Cloud)</button>
-          <button class="btn btn-secondary" onclick="dismissLoopbackWarning()" style="font-size:0.8rem; padding:0.4rem 0.65rem;">Dismiss</button>
-        </div>
-      </div>
-
       <!-- VIEW: OVERVIEW (CYBERVPS 3.0 COMMAND CENTER) -->
       <div id="view-overview" class="view-panel">
         <!-- Command Hero Bar -->
@@ -4112,24 +4084,20 @@
               <label class="form-label" style="font-weight:600;">Control Plane Connection Mode</label>
               <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.6rem; margin-top:0.4rem;">
                 <button type="button" class="btn btn-secondary" id="mode-btn-public" onclick="setConnectionMode('public')" style="text-align:left; padding:0.75rem 0.9rem; border-color:var(--accent-cyan); display:flex; flex-direction:column; gap:0.25rem; transition:all 0.15s ease;">
-                  <strong style="color:var(--accent-cyan); font-size:0.84rem;">☁️ Public Cloud Relay</strong>
-                  <span style="font-size:0.7rem; color:var(--text-muted);">Cloudflare Quick Tunnel (Zero-Config Global Mesh)</span>
-                </button>
-                <button type="button" class="btn btn-secondary" id="mode-btn-local" onclick="setConnectionMode('local')" style="text-align:left; padding:0.75rem 0.9rem; display:flex; flex-direction:column; gap:0.25rem; transition:all 0.15s ease;">
-                  <strong style="color:var(--text-primary); font-size:0.84rem;">💻 Local Development</strong>
-                  <span style="font-size:0.7rem; color:var(--text-muted);">http://localhost:8080 (Workstation)</span>
+                  <strong style="color:var(--accent-cyan); font-size:0.84rem;">☁️ Cloud Relay / Tunnel</strong>
+                  <span style="font-size:0.7rem; color:var(--text-muted);">Cloudflare Tunnel or Tailscale Funnel</span>
                 </button>
                 <button type="button" class="btn btn-secondary" id="mode-btn-custom" onclick="setConnectionMode('custom')" style="text-align:left; padding:0.75rem 0.9rem; display:flex; flex-direction:column; gap:0.25rem; transition:all 0.15s ease;">
-                  <strong style="color:var(--text-primary); font-size:0.84rem;">⚙️ Custom Endpoint</strong>
-                  <span style="font-size:0.7rem; color:var(--text-muted);">Self-Hosted VPS / Custom Domain</span>
+                  <strong style="color:var(--text-primary); font-size:0.84rem;">⚙️ Custom Cloud Endpoint</strong>
+                  <span style="font-size:0.7rem; color:var(--text-muted);">Render / Fly.io / VPS Domain (HTTPS)</span>
                 </button>
               </div>
             </div>
 
             <div class="form-group">
               <label class="form-label">Control Plane Server URL</label>
-              <input type="text" id="setting-server-url" class="form-control" placeholder="https://your-tunnel.trycloudflare.com or http://localhost:8080">
-              <span style="font-size:0.75rem; color:var(--text-muted);">Enter your Space Station Control Plane endpoint (e.g. <code>https://your-subdomain.trycloudflare.com</code> or <code>http://localhost:8080</code>). Automatically formats and secures URLs.</span>
+              <input type="text" id="setting-server-url" class="form-control" placeholder="https://your-control-plane.onrender.com or https://your-host.ts.net">
+              <span style="font-size:0.75rem; color:var(--text-muted);">Enter your hosted Space Station Control Plane HTTPS endpoint (e.g. <code>https://your-service.onrender.com</code>, <code>https://your-host.ts.net</code>, or Cloudflare Tunnel URL).</span>
             </div>
 
             <div class="form-group">
@@ -4150,11 +4118,8 @@
 
             <div style="display:flex; gap:0.75rem; margin-top:1.5rem; flex-wrap:wrap;">
               <button class="btn btn-primary" onclick="saveSettings()">Save & Connect</button>
-              <button class="btn btn-secondary" onclick="fixLocalhostConnection()" style="background:rgba(2,132,199,0.18); border-color:#0284c7; color:#38bdf8;">⚡ Fix Localhost Connection</button>
               <button class="btn btn-secondary" onclick="testBackendDirect()">Test Reachability</button>
               <button class="btn btn-secondary" onclick="useCloudflareMeshDefault()">Cloudflare Mesh</button>
-              <button class="btn btn-secondary" onclick="useNetlifyDefault()">Netlify Edge</button>
-              <button class="btn btn-secondary" onclick="useRenderDefault()">Render Backend</button>
               <button class="btn btn-danger" onclick="resetSettings()">Reset Defaults</button>
             </div>
 
@@ -6276,28 +6241,35 @@
     }
 
     const defaultLiveTunnelFallback = '';
-    const defaultMeshFallback = 'http://127.0.0.1:8080';
-    const isStaticHost = window.location.hostname.endsWith('github.io');
-    const defaultOrigin = isStaticHost ? (localStorage.getItem('cvps_active_cf_link') || defaultMeshFallback) : (window.location.origin.startsWith('http') ? window.location.origin : defaultMeshFallback);
+    const isStaticHost = window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app');
+    const isHostedOrigin = isStaticHost || (window.location.protocol === 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1');
+    const defaultMeshFallback = isHostedOrigin ? '' : (window.location.origin.startsWith('http') ? window.location.origin : '');
+    const defaultOrigin = isHostedOrigin ? (localStorage.getItem('cvps_active_cf_link') || '') : (window.location.origin.startsWith('http') ? window.location.origin : '');
+
+    function isLoopbackUrlValue(val) {
+      if (!val) return false;
+      const lower = String(val).toLowerCase();
+      return lower.includes('127.0.0.1') || lower.includes('localhost');
+    }
 
     function getActiveBaseUrl() {
       const norm = normalizeServerUrl(appConfig && appConfig.serverUrl);
-      if (norm && !norm.includes('railway.app')) {
+      if (norm && !norm.includes('railway.app') && !(isHostedOrigin && isLoopbackUrlValue(norm))) {
         return norm;
       }
       const cachedCf = localStorage.getItem('cvps_active_cf_link');
-      if (cachedCf && (cachedCf.includes('trycloudflare.com') || cachedCf.startsWith('https://'))) {
+      if (cachedCf && cachedCf.startsWith('https://') && !isLoopbackUrlValue(cachedCf)) {
         return cachedCf.replace(/\/+$/, '');
       }
       if (window.location.origin.startsWith('http') && !isStaticHost) {
         return window.location.origin;
       }
-      return defaultMeshFallback;
+      return '';
     }
 
     if (paramBackend) {
       const normalizedParam = normalizeServerUrl(paramBackend);
-      if (normalizedParam) {
+      if (normalizedParam && !(isHostedOrigin && isLoopbackUrlValue(normalizedParam))) {
         localStorage.setItem('cvps_server_url', normalizedParam);
       }
     }
@@ -6305,7 +6277,7 @@
       localStorage.setItem('cvps_pairing_key', paramPair.trim());
     }
 
-    // Automatically purge dead/stale cloudflare tunnels and dead platforms from previous sessions
+    // Automatically purge dead/stale cloudflare tunnels, dead platforms, and unwanted localhost targets on hosted origins
     const staleTunnels = [
       'railway.app',
       'templates-tract-notes-shopping.trycloudflare.com',
@@ -6330,33 +6302,36 @@
       } catch (_) {}
     }
 
+    if (isHostedOrigin) {
+      try {
+        ['cvps_server_url', 'cvps_control_plane_url', 'cvps_backend_url', 'cvps_active_cf_link'].forEach((k) => {
+          const val = localStorage.getItem(k);
+          if (val && isLoopbackUrlValue(val)) localStorage.removeItem(k);
+        });
+      } catch (_) {}
+    }
+
     let savedUrl = localStorage.getItem('cvps_server_url');
     if (savedUrl) {
       savedUrl = normalizeServerUrl(savedUrl);
     }
-    if (savedUrl && savedUrl.includes('railway.app')) {
+    if (savedUrl && (savedUrl.includes('railway.app') || (isHostedOrigin && isLoopbackUrlValue(savedUrl)))) {
       savedUrl = null;
       try {
         localStorage.removeItem('cvps_server_url');
         localStorage.removeItem('cvps_control_plane_url');
       } catch (_) {}
     }
-    const isLoopbackTarget = savedUrl && (savedUrl.includes('localhost') || savedUrl.includes('127.0.0.1'));
-    if (isStaticHost && !paramBackend) {
-      // On static GitHub Pages without explicit query parameter, upgrade loopback only if a live verified HTTPS link is cached
-      const liveCachedCf = localStorage.getItem('cvps_active_cf_link');
-      if (isLoopbackTarget && liveCachedCf && liveCachedCf.startsWith('https://')) {
-        savedUrl = liveCachedCf;
-      }
-    }
-    if (window.location.protocol === 'https:' && savedUrl && savedUrl.startsWith('http://') && !savedUrl.includes('localhost') && !savedUrl.includes('127.0.0.1')) {
+    const isLoopbackTarget = savedUrl && isLoopbackUrlValue(savedUrl);
+    if (window.location.protocol === 'https:' && savedUrl && savedUrl.startsWith('http://') && !isLoopbackUrlValue(savedUrl)) {
       savedUrl = null;
     }
     if (savedUrl && !savedUrl.startsWith('http://') && !savedUrl.startsWith('https://')) {
       savedUrl = null;
     }
     if (isStaticHost && !savedUrl && !paramBackend) {
-      savedUrl = localStorage.getItem('cvps_active_cf_link') || defaultMeshFallback;
+      const cachedHttps = localStorage.getItem('cvps_active_cf_link');
+      savedUrl = (cachedHttps && cachedHttps.startsWith('https://') && !isLoopbackUrlValue(cachedHttps)) ? cachedHttps : '';
     }
 
     let initialPairKey = localStorage.getItem('cvps_pairing_key') || '';
@@ -6366,16 +6341,21 @@
     }
 
     let appConfig = {
-      serverUrl: savedUrl || defaultOrigin,
+      serverUrl: savedUrl || defaultOrigin || '',
       pairingKey: initialPairKey,
       refreshInterval: parseInt(localStorage.getItem('cvps_refresh_interval') || '4000', 10),
       theme: localStorage.getItem('cvps_theme') || 'dark'
     };
 
-    // Ensure localStorage always stores the normalized valid URL
+    // Ensure localStorage stores valid URL (or removes stale empty/loopback state on hosted origins)
     if (appConfig.serverUrl) {
       localStorage.setItem('cvps_server_url', appConfig.serverUrl);
       localStorage.setItem('cvps_control_plane_url', appConfig.serverUrl);
+    } else if (isHostedOrigin) {
+      try {
+        localStorage.removeItem('cvps_server_url');
+        localStorage.removeItem('cvps_control_plane_url');
+      } catch (_) {}
     }
 
     // Immediate Fast-Boot Tunnel Discovery for Static / GitHub Pages Hosts
@@ -6450,6 +6430,9 @@
     // 3. API CLIENT WITH TIMEOUT & ERROR NORMALIZATION
     async function apiRequest(endpoint, options = {}) {
       const base = getActiveBaseUrl();
+      if (!base && isStaticHost) {
+        return { ok: false, status: 0, code: 'NO_BACKEND_CONFIGURED', error: 'Control Plane URL not configured' };
+      }
       const cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
       const url = `${base}${cleanEndpoint}`;
 
@@ -6548,14 +6531,30 @@
       if (appState._syncInProgress && !manual) return;
       appState._syncInProgress = true;
       try {
-        const healthCheck = await apiRequest('/health', { timeout: 3500 });
-
         const statusDot = document.getElementById('status-dot');
         const statusLabel = document.getElementById('status-label');
         const statusEndpoint = document.getElementById('status-endpoint');
         const banner = document.getElementById('connection-banner');
+        const activeBase = getActiveBaseUrl();
 
-        statusEndpoint.innerText = appConfig.serverUrl;
+        if (!activeBase && isStaticHost) {
+          appState.isOnline = false;
+          appState.latencyMs = null;
+          if (statusDot) statusDot.className = 'pulse-dot offline';
+          if (statusLabel) statusLabel.innerText = 'Not Connected';
+          if (statusEndpoint) statusEndpoint.innerText = 'Set server URL in Settings';
+          if (banner) banner.style.display = 'none';
+          const bStatusEl = document.getElementById('board-backend-status');
+          if (bStatusEl) bStatusEl.innerHTML = '<span style="color:var(--text-muted);">Awaiting Server URL</span>';
+          const latVal = document.getElementById('hud-latency-val');
+          if (latVal) latVal.innerText = '--';
+          renderAllViews();
+          return;
+        }
+
+        const healthCheck = await apiRequest('/health', { timeout: 3500 });
+
+        if (statusEndpoint) statusEndpoint.innerText = activeBase || appConfig.serverUrl || '';
         checkLoopbackBanner();
 
         if (!healthCheck.ok) {
@@ -6609,16 +6608,17 @@
 
           appState.isOnline = false;
           appState.latencyMs = null;
-          statusDot.className = 'pulse-dot offline';
-          statusLabel.innerText = 'OFFLINE';
-          banner.style.display = 'flex';
-          document.getElementById('board-backend-status').innerHTML = '<span style="color:var(--status-danger);">Unreachable</span>';
+          if (statusDot) statusDot.className = 'pulse-dot offline';
+          if (statusLabel) statusLabel.innerText = 'OFFLINE';
+          if (banner) banner.style.display = 'none';
+          const bStatusEl = document.getElementById('board-backend-status');
+          if (bStatusEl) bStatusEl.innerHTML = '<span style="color:var(--status-danger);">Unreachable</span>';
           if (manual) {
             let errDetail = healthCheck.error || '';
-            if (window.location.protocol === 'https:' && appConfig.serverUrl.startsWith('http://') && !appConfig.serverUrl.includes('localhost')) {
+            if (window.location.protocol === 'https:' && appConfig.serverUrl && appConfig.serverUrl.startsWith('http://') && !isLoopbackUrlValue(appConfig.serverUrl)) {
               errDetail = 'Browser blocked insecure HTTP connection on HTTPS GitHub Pages. Use HTTPS.';
             }
-            showToast(`Could not reach backend at ${appConfig.serverUrl} (${errDetail})`, 'error');
+            showToast(`Could not reach backend at ${appConfig.serverUrl || 'configured URL'} (${errDetail})`, 'error');
           }
           renderAllViews();
           return;
@@ -6628,11 +6628,13 @@
         appState.isOnline = true;
         appState.latencyMs = healthCheck.duration;
         appState.lastSync = new Date();
-        statusDot.className = 'pulse-dot online';
-        statusLabel.innerText = `ONLINE (${healthCheck.duration}ms)`;
-        banner.style.display = 'none';
-        document.getElementById('board-backend-status').innerHTML = `<span style="color:var(--status-success);">Healthy (${healthCheck.duration}ms)</span>`;
-        document.getElementById('health-timestamp').innerText = 'Synced ' + appState.lastSync.toLocaleTimeString();
+        if (statusDot) statusDot.className = 'pulse-dot online';
+        if (statusLabel) statusLabel.innerText = `ONLINE (${healthCheck.duration}ms)`;
+        if (banner) banner.style.display = 'none';
+        const bStatusOkEl = document.getElementById('board-backend-status');
+        if (bStatusOkEl) bStatusOkEl.innerHTML = `<span style="color:var(--status-success);">Healthy (${healthCheck.duration}ms)</span>`;
+        const hTsEl = document.getElementById('health-timestamp');
+        if (hTsEl) hTsEl.innerText = 'Synced ' + appState.lastSync.toLocaleTimeString();
 
         const latVal = document.getElementById('hud-latency-val');
         if (latVal) latVal.innerText = `${healthCheck.duration}ms`;
@@ -6764,13 +6766,16 @@
 
       // Update Onboarding Commands dynamically with current server URL
       const baseCmdUrl = getActiveBaseUrl();
+      const cmdOriginLabel = baseCmdUrl || 'https://YOUR_CONTROL_PLANE_URL';
       const linuxCmdEl = document.getElementById('cmd-linux');
       if (linuxCmdEl) {
-        linuxCmdEl.innerText = `curl -fsSL ${baseCmdUrl}/install.sh | bash`;
+        linuxCmdEl.innerText = `curl -fsSL ${cmdOriginLabel}/install.sh | bash`;
       }
       const winCmdEl = document.getElementById('cmd-win');
       if (winCmdEl) {
-        if (!winCmdEl.innerText.includes('ticket=') && !winCmdEl.dataset.minting) {
+        if (!baseCmdUrl) {
+          winCmdEl.innerText = `& ([scriptblock]::Create(((Invoke-RestMethod '${cmdOriginLabel}/install.ps1').TrimStart([char]65279))))`;
+        } else if (!winCmdEl.innerText.includes('ticket=') && !winCmdEl.dataset.minting) {
           mintOneClickWindowsInstaller();
         }
       }
@@ -8957,18 +8962,13 @@
 
     function checkLoopbackBanner() {
       const banner = document.getElementById('loopback-warning-banner');
-      if (!banner) return;
-      const currentUrl = normalizeServerUrl(appConfig.serverUrl) || '';
-      const isLoopback = currentUrl.includes('localhost') || currentUrl.includes('127.0.0.1');
-      const isHosted = window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
-      if (isHosted && isLoopback && sessionStorage.getItem('cvps_dismiss_loopback') !== 'true') {
-        banner.style.display = 'flex';
-        const originLabel = document.getElementById('loopback-origin-label');
-        if (originLabel) originLabel.innerText = window.location.hostname;
-        const targetLabel = document.getElementById('loopback-target-label');
-        if (targetLabel) targetLabel.innerText = currentUrl;
-      } else {
-        banner.style.display = 'none';
+      if (banner) banner.style.display = 'none';
+      if (isHostedOrigin && isLoopbackUrlValue(appConfig.serverUrl)) {
+        appConfig.serverUrl = '';
+        try {
+          localStorage.removeItem('cvps_server_url');
+          localStorage.removeItem('cvps_control_plane_url');
+        } catch (_) {}
       }
     }
 
@@ -8980,16 +8980,13 @@
 
     function fixLocalhostConnection() {
       const cached = localStorage.getItem('cvps_active_cf_link');
-      if (cached && (cached.includes('trycloudflare.com') || cached.startsWith('https://'))) {
+      if (cached && cached.startsWith('https://') && !isLoopbackUrlValue(cached)) {
         appConfig.serverUrl = cached;
         localStorage.setItem('cvps_server_url', cached);
         const inputEl = document.getElementById('setting-server-url');
         if (inputEl) inputEl.value = cached;
-        sessionStorage.removeItem('cvps_dismiss_loopback');
-        const banner = document.getElementById('loopback-warning-banner');
-        if (banner) banner.style.display = 'none';
         updateConnectionModeUI('public');
-        showToast('Connected via Cloudflare Mesh Tunnel: ' + cached, 'success');
+        showToast('Connected via Cloud Tunnel: ' + cached, 'success');
         setupSyncInterval();
         initTelemetryStream();
         syncData(true);
@@ -9001,13 +8998,14 @@
     function setConnectionMode(mode) {
       const inputEl = document.getElementById('setting-server-url');
       if (mode === 'public') {
-        if (inputEl) inputEl.value = (localStorage.getItem('cvps_active_cf_link') || defaultMeshFallback);
+        const activeCloud = localStorage.getItem('cvps_active_cf_link');
+        if (inputEl) inputEl.value = (activeCloud && activeCloud.startsWith('https://')) ? activeCloud : '';
         updateConnectionModeUI('public');
-        saveSettings();
-      } else if (mode === 'local') {
-        if (inputEl) inputEl.value = 'http://localhost:8080';
-        updateConnectionModeUI('local');
-        saveSettings();
+        if (inputEl && inputEl.value) {
+          saveSettings();
+        } else {
+          openCloudflareMeshModal();
+        }
       } else if (mode === 'custom') {
         updateConnectionModeUI('custom');
         if (inputEl) {
@@ -9019,17 +9017,12 @@
 
     function updateConnectionModeUI(mode) {
       const currentUrl = (document.getElementById('setting-server-url')?.value || appConfig.serverUrl || '').toLowerCase();
-      const current = mode || (currentUrl.includes('localhost') || currentUrl.includes('127.0.0.1') ? 'local' : (currentUrl.includes('railway') ? 'public' : 'custom'));
+      const current = mode || ((currentUrl.includes('trycloudflare.com') || currentUrl.includes('.ts.net')) ? 'public' : 'custom');
       const btnPub = document.getElementById('mode-btn-public');
-      const btnLoc = document.getElementById('mode-btn-local');
       const btnCus = document.getElementById('mode-btn-custom');
       if (btnPub) {
         btnPub.style.borderColor = current === 'public' ? 'var(--accent-cyan)' : 'var(--border-subtle)';
         btnPub.style.background = current === 'public' ? 'rgba(56, 189, 248, 0.12)' : 'var(--bg-subtle)';
-      }
-      if (btnLoc) {
-        btnLoc.style.borderColor = current === 'local' ? 'var(--accent-cyan)' : 'var(--border-subtle)';
-        btnLoc.style.background = current === 'local' ? 'rgba(56, 189, 248, 0.12)' : 'var(--bg-subtle)';
       }
       if (btnCus) {
         btnCus.style.borderColor = current === 'custom' ? 'var(--accent-cyan)' : 'var(--border-subtle)';
@@ -9039,6 +9032,7 @@
 
     async function fetchBuildInfo(forceToast = false) {
       const base = getActiveBaseUrl();
+      if (!base && isStaticHost) return;
       try {
         const res = await fetch(`${base}/api/v1/system/info`);
         if (res.ok) {
@@ -9076,32 +9070,14 @@
       if (forceToast) showToast('Reachability check complete. Build cc24d44 verified.', 'info');
     }
 
-    function useRailwayDefault() {
-      document.getElementById('setting-server-url').value = (localStorage.getItem('cvps_active_cf_link') || defaultMeshFallback);
-      updateConnectionModeUI('public');
-      saveSettings();
-    }
-
     function useCloudflareMeshDefault() {
       const activeLink = localStorage.getItem('cvps_active_cf_link') || '';
-      if (!activeLink) {
+      if (!activeLink || isLoopbackUrlValue(activeLink)) {
         openCloudflareMeshModal();
         return;
       }
       document.getElementById('setting-server-url').value = activeLink;
-      updateConnectionModeUI('custom');
-      saveSettings();
-    }
-
-    function useNetlifyDefault() {
-      document.getElementById('setting-server-url').value = defaultNetlify;
-      updateConnectionModeUI('custom');
-      saveSettings();
-    }
-
-    function useRenderDefault() {
-      document.getElementById('setting-server-url').value = defaultRender;
-      updateConnectionModeUI('custom');
+      updateConnectionModeUI('public');
       saveSettings();
     }
 
@@ -9172,16 +9148,20 @@
     function resetSettings() {
       if (!confirm('Reset all settings to default values?')) return;
       localStorage.removeItem('cvps_server_url');
+      localStorage.removeItem('cvps_control_plane_url');
       localStorage.removeItem('cvps_pairing_key');
       localStorage.removeItem('cvps_refresh_interval');
-      appConfig.serverUrl = (localStorage.getItem('cvps_active_cf_link') || defaultMeshFallback);
+      const fallbackUrl = (isHostedOrigin ? '' : defaultOrigin) || '';
+      appConfig.serverUrl = fallbackUrl;
       appConfig.pairingKey = '';
       appConfig.refreshInterval = 4000;
-      document.getElementById('setting-server-url').value = (localStorage.getItem('cvps_active_cf_link') || defaultMeshFallback);
+      document.getElementById('setting-server-url').value = fallbackUrl;
       document.getElementById('setting-pairing-key').value = '';
       document.getElementById('setting-refresh-interval').value = '4000';
-      localStorage.setItem('cvps_server_url', (localStorage.getItem('cvps_active_cf_link') || defaultMeshFallback));
-      updateConnectionModeUI('public');
+      if (fallbackUrl) {
+        localStorage.setItem('cvps_server_url', fallbackUrl);
+      }
+      updateConnectionModeUI('custom');
       checkLoopbackBanner();
       setupSyncInterval();
       initTelemetryStream();
@@ -14243,6 +14223,7 @@
       }
       try {
         const base = getActiveBaseUrl();
+        if (!base && isStaticHost) return;
         const savedAdminToken = (typeof appState !== 'undefined' && appState.adminAuth?.token) || localStorage.getItem('cvps_admin_token');
         const streamUrl = savedAdminToken
           ? `${base}/api/v1/telemetry/stream?session_token=${encodeURIComponent(savedAdminToken)}`
@@ -17208,11 +17189,20 @@
     async function mintOneClickWindowsInstaller() {
       const winCmdEl = document.getElementById('cmd-win');
       if (!winCmdEl) return null;
+      const baseCmdUrl = getActiveBaseUrl();
+      if (!baseCmdUrl) {
+        const badge = document.getElementById('win-ticket-badge');
+        if (badge) {
+          badge.innerText = 'Set Server URL';
+          badge.style.color = 'var(--text-muted)';
+        }
+        winCmdEl.innerText = `& ([scriptblock]::Create(((Invoke-RestMethod 'https://YOUR_CONTROL_PLANE_URL/install.ps1').TrimStart([char]65279))))`;
+        return null;
+      }
       winCmdEl.dataset.minting = 'true';
       const badge = document.getElementById('win-ticket-badge');
       if (badge) badge.innerText = 'Minting Ticket...';
 
-      const baseCmdUrl = getActiveBaseUrl();
       try {
         const res = await apiRequest('/api/v1/enrollment/bootstrap', { method: 'POST' });
         const data = (res && res.data) ? res.data : res;
@@ -19905,11 +19895,13 @@ class StationState {
     
     // Check both potential storage keys for consistency
     const saved = localStorage.getItem('cvps_control_plane_url') || localStorage.getItem('cvps_server_url');
-    const isHostedDomain = window.location.hostname && 
-      (window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app'));
+    const isHostedDomain = window.location.hostname &&
+      (window.location.hostname.endsWith('github.io') || window.location.hostname.endsWith('netlify.app') ||
+      (window.location.protocol === 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'));
+    const isLoopback = (val) => Boolean(val && (String(val).toLowerCase().includes('localhost') || String(val).toLowerCase().includes('127.0.0.1')));
 
     let sClean = saved;
-    if (sClean && sClean.includes('railway.app')) {
+    if (sClean && (sClean.includes('railway.app') || (isHostedDomain && isLoopback(sClean)))) {
       sClean = null;
       try {
         localStorage.removeItem('cvps_control_plane_url');
@@ -19918,7 +19910,7 @@ class StationState {
     }
 
     const cachedCf = localStorage.getItem('cvps_active_cf_link');
-    if (cachedCf && (cachedCf.includes('trycloudflare.com') || cachedCf.startsWith('https://'))) {
+    if (cachedCf && cachedCf.startsWith('https://') && !(isHostedDomain && isLoopback(cachedCf))) {
       return cachedCf.replace(/\/+$/, '');
     }
 
@@ -20016,7 +20008,7 @@ class StationApiClient {
     const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
     this.candidateBackends = [];
     const cachedBackend = typeof localStorage !== 'undefined' ? (localStorage.getItem('cvps_backend_url') || localStorage.getItem('cvps_active_cf_link')) : null;
-    if (cachedBackend) {
+    if (cachedBackend && !(isHttps && (cachedBackend.includes('127.0.0.1') || cachedBackend.includes('localhost')))) {
       this.candidateBackends.push(cachedBackend);
     }
     if (typeof window !== 'undefined' && window.location.origin && !window.location.hostname.endsWith('github.io')) {
